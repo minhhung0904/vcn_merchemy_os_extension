@@ -498,12 +498,59 @@
           <button class="btn-link" id="btn-etsy-queue-refresh" type="button" style="font-size: 11px; padding: 0;">Refresh</button>
         </div>
         <div class="trk-stats">
-          <div class="trk-stat"><span class="trk-num" id="trk-count-pending">–</span><span class="trk-cap">Waiting</span></div>
-          <div class="trk-stat"><span class="trk-num" id="trk-count-processing">–</span><span class="trk-cap">In progress</span></div>
-          <div class="trk-stat ok"><span class="trk-num" id="trk-count-done">–</span><span class="trk-cap">Pushed</span></div>
-          <div class="trk-stat bad"><span class="trk-num" id="trk-count-failed">–</span><span class="trk-cap">Failed</span></div>
+          <button type="button" class="trk-stat" data-status="pending" title="Show waiting orders"><span class="trk-num" id="trk-count-pending">–</span><span class="trk-cap">Waiting</span></button>
+          <button type="button" class="trk-stat" data-status="processing" title="Show orders in progress"><span class="trk-num" id="trk-count-processing">–</span><span class="trk-cap">In progress</span></button>
+          <button type="button" class="trk-stat ok" data-status="done" title="Show pushed orders"><span class="trk-num" id="trk-count-done">–</span><span class="trk-cap">Pushed</span></button>
+          <button type="button" class="trk-stat bad" data-status="failed" title="Show failed orders"><span class="trk-num" id="trk-count-failed">–</span><span class="trk-cap">Failed</span></button>
+          <button type="button" class="trk-stat done" data-status="resolved" title="Failed orders you marked as handled"><span class="trk-num" id="trk-count-resolved">–</span><span class="trk-cap">Handled</span></button>
         </div>
         <span class="hint" id="trk-stores"></span>
+
+        <!-- Opened by clicking a count: the orders behind it -->
+        <div class="trk-list" id="trk-list" hidden>
+          <div class="trk-row">
+            <span class="trk-list-title" id="trk-list-title"></span>
+            <span class="trk-list-actions">
+              <button class="btn-link" id="btn-trk-list-copy" type="button" title="Copy as a table (paste into Sheets/Excel)">Copy all</button>
+              <button class="btn-link" id="btn-trk-list-close" type="button" aria-label="Close list">✕</button>
+            </span>
+          </div>
+          <div class="trk-filters">
+            <input class="input trk-search" id="trk-list-search" type="search" placeholder="Search order ID, tracking or customer name" autocomplete="off" />
+            <div class="trk-dates">
+              <label class="trk-date"><span>From</span><input class="input" id="trk-list-from" type="date" /></label>
+              <label class="trk-date"><span>To</span><input class="input" id="trk-list-to" type="date" /></label>
+              <button class="btn-link" id="btn-trk-list-clear" type="button" hidden>Clear</button>
+            </div>
+          </div>
+          <div class="trk-table-wrap">
+            <table class="trk-table">
+              <thead><tr>
+                <th class="trk-check" id="trk-list-check-head"><input type="checkbox" id="trk-list-check-all" aria-label="Select all" /></th>
+                <th>Order ID</th><th>Carrier</th><th>Tracking number</th>
+              </tr></thead>
+              <tbody id="trk-list-body"></tbody>
+            </table>
+          </div>
+          <nav class="trk-pager" id="trk-list-pager" aria-label="Pages" hidden>
+            <span class="trk-page-range" id="trk-page-info"></span>
+            <span class="trk-pages">
+              <button class="trk-page trk-page-arrow" id="btn-trk-page-prev" type="button" aria-label="Previous page">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+              </button>
+              <span class="trk-page-nums" id="trk-page-nums"></span>
+              <button class="trk-page trk-page-arrow" id="btn-trk-page-next" type="button" aria-label="Next page">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>
+              </button>
+            </span>
+          </nav>
+          <!-- Failed: mark handled. Handled: move back to Failed. -->
+          <div class="trk-row trk-list-bar" id="trk-list-bar" hidden>
+            <span class="hint" id="trk-list-selected">0 selected</span>
+            <button class="btn btn-secondary trk-list-mark" id="btn-trk-list-mark" type="button" disabled>Mark as handled</button>
+          </div>
+          <span class="hint" id="trk-list-note"></span>
+        </div>
       </section>
 
       <div class="status-box" id="trk-last-run">

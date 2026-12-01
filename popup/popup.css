@@ -820,7 +820,7 @@ body.light-theme .theme-toggle::after {
 
 /* ─── Push Tracking tab ─── */
 .trk-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.trk-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.trk-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
 .trk-stat {
   display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px;
   background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius);
@@ -829,6 +829,68 @@ body.light-theme .theme-toggle::after {
 .trk-cap { font-size: 10.5px; color: var(--muted); text-align: center; }
 .trk-stat.ok .trk-num { color: var(--green); }
 .trk-stat.bad .trk-num { color: var(--red); }
+button.trk-stat { font: inherit; color: inherit; cursor: pointer; transition: border-color .15s, background .15s; }
+button.trk-stat:hover { border-color: var(--accent); }
+button.trk-stat:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+button.trk-stat.active { border-color: var(--accent); background: rgba(20, 184, 166, 0.12); }
+
+/* Push Tracking: orders behind a count */
+.trk-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.trk-list[hidden] { display: none; }
+.trk-list-title { font-size: 12px; font-weight: 600; color: var(--text); }
+.trk-list-actions { display: inline-flex; align-items: center; gap: 10px; }
+.trk-list-actions .btn-link { font-size: 11px; padding: 0; margin: 0; }
+.trk-table-wrap { max-height: 260px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface2); }
+.trk-table { width: 100%; border-collapse: collapse; font-size: 11.5px; color: var(--text); }
+.trk-table th {
+  position: sticky; top: 0; z-index: 1; background: var(--surface2); text-align: left;
+  font-size: 10.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .03em;
+  padding: 6px 8px; border-bottom: 1px solid var(--border);
+}
+.trk-table td { padding: 5px 8px; border-top: 1px solid var(--border); vertical-align: top; word-break: break-all; }
+.trk-table tr:first-child td { border-top: none; }
+.trk-table td.mono { font-family: ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; cursor: copy; }
+.trk-table td.mono:hover { color: var(--accent); }
+.trk-table td.unknown { color: var(--red); }
+.trk-table tr.trk-err td { border-top: none; padding-top: 0; color: var(--red); font-size: 10.5px; word-break: normal; }
+.trk-table td.trk-empty { text-align: center; color: var(--muted); padding: 12px 8px; }
+.trk-table .trk-check { width: 26px; padding-right: 0; }
+.trk-table .trk-check[hidden] { display: none; }
+.trk-table input[type="checkbox"] { accent-color: var(--accent); cursor: pointer; vertical-align: middle; }
+.trk-list-bar[hidden] { display: none; }
+.trk-filters { display: flex; flex-direction: column; gap: 6px; }
+.trk-filters .input { font-size: 12px; padding: 6px 9px; width: 100%; }
+.trk-dates { display: flex; align-items: center; gap: 8px; }
+.trk-date { display: flex; align-items: center; gap: 5px; flex: 1; min-width: 0; font-size: 11px; color: var(--muted); }
+.trk-date .input { flex: 1; min-width: 0; color-scheme: dark; }
+body.light-theme .trk-date .input { color-scheme: light; }
+.trk-dates .btn-link { font-size: 11px; padding: 0; margin: 0; }
+.trk-dates .btn-link[hidden] { display: none; }
+.trk-sub { display: block; margin-top: 2px; font-family: "Inter", system-ui, sans-serif; font-size: 10.5px; color: var(--muted); word-break: normal; }
+.trk-pager {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 6px 6px 6px 10px; background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius);
+}
+.trk-pager[hidden] { display: none; }
+.trk-page-range { font-size: 11px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.trk-page-range b { color: var(--text); font-weight: 600; }
+.trk-pages, .trk-page-nums { display: inline-flex; align-items: center; gap: 3px; }
+.trk-page {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 26px; height: 26px; padding: 0 7px; border-radius: 7px;
+  background: transparent; border: 1px solid transparent; color: var(--text);
+  font: inherit; font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer;
+  transition: background .15s, border-color .15s, color .15s;
+}
+.trk-page:hover:not(:disabled):not(.current) { border-color: var(--border); background: rgba(20, 184, 166, 0.08); color: var(--accent); }
+.trk-page:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.trk-page.current { background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #fff; cursor: default; box-shadow: 0 2px 8px rgba(20, 184, 166, 0.35); }
+.trk-page:disabled { opacity: .35; cursor: default; }
+.trk-page-arrow { border-color: var(--border); color: var(--muted); }
+.trk-page-gap { min-width: 16px; text-align: center; color: var(--muted); font-size: 11px; }
+
+.trk-list-mark { padding: 6px 12px; font-size: 12px; }
+.trk-stat.done .trk-num { color: var(--muted); }
 
 .trk-store { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); }
 .trk-store-name { font-size: 13px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

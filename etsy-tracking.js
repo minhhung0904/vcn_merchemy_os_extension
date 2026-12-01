@@ -161,7 +161,16 @@ async function etsyRequest(store, path, { method = "GET", body } = {}) {
   return { status: res.status, json };
 }
 
-async function refreshAccessToken(store) {
+// Pushes run two at a time: both may find the token expiring at once. They share one refresh
+// (Etsy may not accept the same refresh token twice).
+function refreshAccessToken(store) {
+  if (!store.refreshing) {
+    store.refreshing = refreshAccessTokenOnce(store).finally(() => { store.refreshing = null; });
+  }
+  return store.refreshing;
+}
+
+async function refreshAccessTokenOnce(store) {
   if (!store.refreshToken) {
     throw new EtsyCallError("Etsy token expired and no refresh token is available. Reconnect the store.", {
       retryable: false,
@@ -272,39 +281,73 @@ const MAX_MANUAL_BATCHES = 200;
 
 // Pushes one claimed store batch to Etsy, reports the outcome, and adds it to `summary`.
 // Returns { rateLimited } so a manual run can stop instead of hammering Etsy.
+// Items of a batch pushed at the same time. Two stay far below Etsy's limit (10 requests a second)
+// while roughly halving the wait.
+const PUSH_CONCURRENCY = 2;
+
+// Results go to Sellfern right after each item (not once per batch of 50): if Chrome closes, the
+// computer sleeps or the service worker is stopped mid-batch, only the items in hand lose their result.
+// A report that fails is kept and sent again with the next one; the last one must get through.
 async function pushStoreBatch(store, summary) {
   const results = [];
   let rateLimited = false;
-  for (let i = 0; i < store.items.length; i += 1) {
-    const item = store.items[i];
-    try {
-      await ensureFreshToken(store);
-      const outcome = await pushTrackingItem(store, item);
-      results.push({ queueId: item.queueId, success: true });
-      if (outcome.already) summary.already += 1;
-      else summary.pushed += 1;
-    } catch (err) {
-      const retryable = err instanceof EtsyCallError ? err.retryable : true;
-      results.push({ queueId: item.queueId, success: false, error: err.message, retryable });
-      summary.failed += 1;
+  let stop = null; // { message, retryable } once a dead token or a 429 ends the batch
+  let next = 0;
 
-      const deadToken = err instanceof EtsyCallError && !err.retryable && /refresh|Reconnect/i.test(err.message);
-      const tooFast = err instanceof EtsyCallError && err.status === 429;
-      if (deadToken || tooFast) {
-        // A dead token fails every other item the same way; after a 429 Etsy wants us to back off.
-        // Untouched items go back to the queue (retryable) or fail with the token error.
-        const message = tooFast ? "Not sent: Etsy rate limit reached, will retry later" : err.message;
-        store.items.slice(i + 1).forEach((r) => {
-          results.push({ queueId: r.queueId, success: false, error: message, retryable: tooFast });
-          if (!tooFast) summary.failed += 1;
-        });
-        rateLimited = tooFast;
-        break;
-      }
+  const flush = async ({ final = false } = {}) => {
+    const sending = results.splice(0); // taken at once, so two workers never send the same result
+    if (sending.length === 0) return;
+    try {
+      await reportResults(sending);
+    } catch (err) {
+      results.unshift(...sending);
+      if (final) throw err;
+      console.warn("[Tracking] Could not report results yet, will retry:", err.message);
     }
-    await jitter(600, 1800);
+  };
+
+  const worker = async (slot) => {
+    if (slot > 0) await jitter(300, 900); // do not start both at the same instant
+    while (!stop && next < store.items.length) {
+      const item = store.items[next];
+      next += 1;
+      try {
+        await ensureFreshToken(store);
+        const outcome = await pushTrackingItem(store, item);
+        results.push({ queueId: item.queueId, success: true });
+        if (outcome.already) summary.already += 1;
+        else summary.pushed += 1;
+      } catch (err) {
+        const retryable = err instanceof EtsyCallError ? err.retryable : true;
+        results.push({ queueId: item.queueId, success: false, error: err.message, retryable });
+        summary.failed += 1;
+
+        const deadToken = err instanceof EtsyCallError && !err.retryable && /refresh|Reconnect/i.test(err.message);
+        const tooFast = err instanceof EtsyCallError && err.status === 429;
+        if ((deadToken || tooFast) && !stop) {
+          // A dead token fails every other item the same way; after a 429 Etsy wants us to back off.
+          stop = {
+            message: tooFast ? "Not sent: Etsy rate limit reached, will retry later" : err.message,
+            retryable: tooFast,
+          };
+          rateLimited = tooFast;
+        }
+      }
+      await flush();
+      if (!stop) await jitter(600, 1800);
+    }
+  };
+
+  await Promise.all(Array.from({ length: PUSH_CONCURRENCY }, (_, slot) => worker(slot)));
+
+  // Items no worker started go back to the queue (rate limit) or fail with the token error.
+  if (stop) {
+    store.items.slice(next).forEach((r) => {
+      results.push({ queueId: r.queueId, success: false, error: stop.message, retryable: stop.retryable });
+      if (!stop.retryable) summary.failed += 1;
+    });
   }
-  await reportResults(results);
+  await flush({ final: true });
   return { rateLimited };
 }
 
@@ -331,7 +374,8 @@ function sendProgress(progress) {
 
 // Auto runs push one batch (up to 50). A manual run keeps claiming batches of the detected store
 // until its queue is empty, Etsy rate-limits us, or the safety limit is hit.
-export async function runTrackingPush({ manual = false } = {}) {
+// `ids` ("Push selected" in the popup): push only those queue rows, still only if they are waiting.
+export async function runTrackingPush({ manual = false, ids = null } = {}) {
   if (pushRunning) return { ok: true, skipped: "already running" };
   pushRunning = true;
 
@@ -347,10 +391,19 @@ export async function runTrackingPush({ manual = false } = {}) {
       throw new Error("No Etsy store detected. Open your Etsy shop and click Auto Detect in the Get Orders tab.");
     }
 
-    let afterId = manual ? 0 : null;
+    // Selected rows go in chunks of one batch (50) each.
+    const picked = Array.isArray(ids) ? [...new Set(ids.map(Number).filter((id) => Number.isInteger(id) && id > 0))] : null;
+    const chunks = [];
+    if (picked) {
+      if (picked.length === 0) throw new Error("No orders selected.");
+      for (let i = 0; i < picked.length; i += 50) chunks.push(picked.slice(i, i + 50));
+    }
+
+    let afterId = manual && !picked ? 0 : null;
     for (let batch = 1; ; batch += 1) {
       const query = new URLSearchParams({ storeName });
       if (afterId !== null) query.set("afterId", String(afterId));
+      if (picked) query.set("ids", chunks[batch - 1].join(","));
       const queue = await sellfernFetch(`/stores/etsy/tracking-queue?${query}`);
       if (batch === 1) await setSetupIssue(null); // Sellfern accepted the token and the store
       const stores = queue?.stores || [];
@@ -363,6 +416,12 @@ export async function runTrackingPush({ manual = false } = {}) {
 
       if (!manual) break;
       if (rateLimited) { stopReason = "Etsy rate limit reached, the rest stays in the queue"; break; }
+      if (picked) {
+        if (batch >= chunks.length) break;
+        sendProgress({ storeName, batch, ...summary });
+        await jitter(1000, 3000);
+        continue;
+      }
       if (!queue?.lastId) break; // nothing left for this store
       if (batch >= MAX_MANUAL_BATCHES) { stopReason = `Stopped after ${batch} batches, click Push now again for the rest`; break; }
 
@@ -373,6 +432,12 @@ export async function runTrackingPush({ manual = false } = {}) {
 
     const didWork = summary.pushed || summary.failed || summary.already;
     if (!manual && !didWork) return { ok: true, ...summary };
+
+    // Selected rows another run took first, or that left Waiting in the meantime, are not pushed.
+    if (picked && !stopReason) {
+      const skipped = Math.max(picked.length - summary.pushed - summary.already - summary.failed, 0);
+      if (skipped) stopReason = `${skipped} selected order(s) were no longer waiting and were skipped`;
+    }
 
     if (didWork) {
       await addLog(

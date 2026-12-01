@@ -2354,7 +2354,7 @@ function renderEtsyTrackingStore(storeName) {
 }
 
 async function loadEtsyQueueSummary() {
-  const ids = ["pending", "processing", "done", "failed"];
+  const ids = ["pending", "processing", "done", "failed", "resolved"];
   const storesEl = getEl("trk-stores");
   const { apiToken, defaultStore } = await storage.get(["apiToken", "defaultStore"]);
   const storeName = String(defaultStore || "").trim();
@@ -2393,6 +2393,7 @@ async function loadEtsyQueueSummary() {
     }
     const data = json.success && "data" in json ? json.data : json;
     ids.forEach((s) => { getEl(`trk-count-${s}`).textContent = data.counts?.[s] ?? 0; });
+    if (trkListStatus) loadEtsyTrackingList(); // keep an open list in step with the counts
     const connected = (data.stores || []).length > 0;
     storesEl.textContent = connected ? "Connected to Etsy with its own app." : "";
     if (!connected) {
@@ -2415,6 +2416,425 @@ async function loadEtsyQueueSummary() {
   }
 }
 
+// ─── Orders behind a queue count (click Waiting / In progress / Pushed / Failed) ───
+const TRK_STATUS_LABEL = { pending: "Waiting", processing: "In progress", done: "Pushed", failed: "Failed", resolved: "Handled" };
+// Lists whose rows can be selected: Failed → mark handled, Handled → back to Failed.
+const TRK_MARK_ACTION = {
+  pending: { label: "Push selected", push: true },
+  failed: { label: "Mark as handled", undo: false, done: "marked as handled" },
+  resolved: { label: "Move back to Failed", undo: true, done: "moved back to Failed" },
+};
+// What the time under an order means in each list.
+const TRK_TIME_LABEL = { pending: "Queued", processing: "Started", done: "Pushed", failed: "Failed", resolved: "Handled" };
+const TRK_PAGE_SIZE = 20;
+let trkPage = 1;
+let trkListStatus = null; // status whose list is open, null = closed
+let trkListItems = [];
+const trkSelected = new Set(); // queue ids ticked in the open list
+let trkNextNote = null; // shown once instead of the usual hint after the next list render
+
+function updateTrkSelection() {
+  const action = TRK_MARK_ACTION[trkListStatus];
+  getEl("trk-list-bar").hidden = !action || trkListItems.length === 0;
+  if (!action) return;
+  const n = trkSelected.size;
+  getEl("trk-list-selected").textContent = `${n} selected`;
+  const btn = getEl("btn-trk-list-mark");
+  btn.textContent = n ? `${action.label} (${n})` : action.label;
+  btn.disabled = n === 0;
+  const all = getEl("trk-list-check-all");
+  all.checked = n > 0 && n === trkListItems.length;
+  all.indeterminate = n > 0 && n < trkListItems.length;
+}
+let trkListSeq = 0; // drops answers of an older request when the user clicks quickly
+
+function trkCarrierText(item) {
+  return item.etsy_carrier_label || item.etsy_carrier || "";
+}
+
+function setTrkListNote(text) {
+  getEl("trk-list-note").textContent = text || "";
+}
+
+function renderEtsyTrackingList(items, total) {
+  const body = getEl("trk-list-body");
+  body.replaceChildren();
+  const label = TRK_STATUS_LABEL[trkListStatus] || "";
+  getEl("trk-list-title").textContent = `${label} orders (${total})`;
+  getEl("btn-trk-list-copy").hidden = items.length === 0;
+  const selectable = !!TRK_MARK_ACTION[trkListStatus];
+  getEl("trk-list-check-head").hidden = !selectable;
+  // Keep ticks on rows still in the list (the list reloads with the counts).
+  const visible = new Set(items.map((i) => i.id));
+  [...trkSelected].forEach((id) => { if (!visible.has(id)) trkSelected.delete(id); });
+  updateTrkSelection();
+  if (items.length === 0) {
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = selectable ? 4 : 3;
+    td.className = "trk-empty";
+    td.textContent = Object.keys(trkListFilters()).length
+      ? "No orders match these filters."
+      : `No ${label.toLowerCase()} orders.`;
+    tr.appendChild(td);
+    body.appendChild(tr);
+    setTrkListNote(trkNextNote || "");
+    trkNextNote = null;
+    return;
+  }
+  for (const item of items) {
+    const tr = document.createElement("tr");
+    const order = document.createElement("td");
+    order.className = "mono";
+    order.textContent = item.order_id || "—";
+    order.title = "Click to copy";
+    order.dataset.copy = item.order_id || "";
+    // Under the id: customer and when it was pushed (or last changed, if not pushed yet).
+    const when = trkFormatDate(item.pushed_at);
+    // Two lines under the id: the customer, then the time with what it means in this list.
+    for (const line of [item.customer_name, when && `${TRK_TIME_LABEL[item.status] || ""} ${when}`.trim()]) {
+      if (!line) continue;
+      const small = document.createElement("span");
+      small.className = "trk-sub";
+      small.textContent = line;
+      order.appendChild(small);
+    }
+
+    const carrier = document.createElement("td");
+    const known = trkCarrierText(item);
+    if (known) {
+      carrier.textContent = known;
+      if (item.carrier && item.carrier !== known) carrier.title = `Sheet: ${item.carrier}`;
+    } else {
+      // Not recognised: Etsy would not get a carrier, so the push holds this one back.
+      carrier.className = "unknown";
+      carrier.textContent = item.carrier ? `${item.carrier} ?` : "Unknown";
+      carrier.title = "Carrier not recognised. Add its prefix in Sellfern → Settings → Carriers.";
+    }
+
+    const tn = document.createElement("td");
+    tn.className = "mono";
+    tn.textContent = item.tracking_code || "—";
+    tn.title = "Click to copy";
+    tn.dataset.copy = item.tracking_code || "";
+
+    if (selectable) {
+      const check = document.createElement("td");
+      check.className = "trk-check";
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.dataset.id = String(item.id);
+      box.checked = trkSelected.has(item.id);
+      box.setAttribute("aria-label", `Select order ${item.order_id}`);
+      check.appendChild(box);
+      tr.appendChild(check);
+    }
+    tr.append(order, carrier, tn);
+    body.appendChild(tr);
+
+    if (item.last_error && item.status !== "done") {
+      const errRow = document.createElement("tr");
+      errRow.className = "trk-err";
+      if (selectable) errRow.appendChild(document.createElement("td"));
+      const td = document.createElement("td");
+      td.colSpan = 3;
+      td.textContent = `↳ ${item.last_error}${item.attempts ? ` (attempt ${item.attempts})` : ""}`;
+      errRow.appendChild(td);
+      body.appendChild(errRow);
+    }
+  }
+  setTrkListNote(trkNextNote || "Click an Order ID or tracking number to copy it.");
+  trkNextNote = null;
+}
+
+function trkFormatDate(value) {
+  const d = value ? new Date(value) : null;
+  if (!d || Number.isNaN(d.getTime())) return "";
+  return d.toLocaleString(undefined, { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+// Page numbers to show: first, last, and the current one with a neighbour each side; "…" between.
+function trkPageList(current, pages) {
+  const keep = new Set([1, pages, current - 1, current, current + 1]);
+  if (current <= 3) [2, 3, 4].forEach((p) => keep.add(p));
+  if (current >= pages - 2) [pages - 1, pages - 2, pages - 3].forEach((p) => keep.add(p));
+  const list = [...keep].filter((p) => p >= 1 && p <= pages).sort((a, b) => a - b);
+  const out = [];
+  list.forEach((p, i) => {
+    if (i > 0 && p - list[i - 1] > 1) out.push(p - list[i - 1] === 2 ? p - 1 : null); // null = "…"
+    out.push(p);
+  });
+  return out;
+}
+
+function renderTrkPager(total) {
+  const pages = Math.max(Math.ceil(total / TRK_PAGE_SIZE), 1);
+  getEl("trk-list-pager").hidden = pages <= 1;
+  getEl("btn-trk-list-copy").textContent = pages > 1 ? "Copy page" : "Copy all";
+  if (pages <= 1) return;
+
+  const first = (trkPage - 1) * TRK_PAGE_SIZE + 1;
+  const last = Math.min(trkPage * TRK_PAGE_SIZE, total);
+  const info = getEl("trk-page-info");
+  info.replaceChildren();
+  const range = document.createElement("b");
+  range.textContent = `${first}–${last}`;
+  const count = document.createElement("b");
+  count.textContent = String(total);
+  info.append(range, " of ", count);
+
+  const nums = getEl("trk-page-nums");
+  nums.replaceChildren();
+  for (const p of trkPageList(trkPage, pages)) {
+    if (p === null) {
+      const gap = document.createElement("span");
+      gap.className = "trk-page-gap";
+      gap.textContent = "…";
+      nums.appendChild(gap);
+      continue;
+    }
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = p === trkPage ? "trk-page current" : "trk-page";
+    btn.textContent = String(p);
+    btn.dataset.page = String(p);
+    if (p === trkPage) btn.setAttribute("aria-current", "page");
+    else btn.setAttribute("aria-label", `Page ${p}`);
+    nums.appendChild(btn);
+  }
+  getEl("btn-trk-page-prev").disabled = trkPage <= 1;
+  getEl("btn-trk-page-next").disabled = trkPage >= pages;
+}
+
+// Filters as API query values. Dates are whole local days: "to" includes that day.
+function trkListFilters() {
+  const out = {};
+  const search = getEl("trk-list-search").value.trim();
+  if (search) out.search = search;
+  const from = getEl("trk-list-from").value;
+  const to = getEl("trk-list-to").value;
+  if (from) out.from = new Date(`${from}T00:00:00`).toISOString();
+  if (to) {
+    const end = new Date(`${to}T00:00:00`);
+    end.setDate(end.getDate() + 1);
+    out.to = end.toISOString();
+  }
+  getEl("btn-trk-list-clear").hidden = !(search || from || to);
+  return out;
+}
+
+async function loadEtsyTrackingList() {
+  const status = trkListStatus;
+  if (!status) return;
+  const seq = ++trkListSeq;
+  const { apiToken, defaultStore } = await storage.get(["apiToken", "defaultStore"]);
+  const storeName = String(defaultStore || "").trim();
+  getEl("trk-list-title").textContent = `${TRK_STATUS_LABEL[status]} orders`;
+  if (!apiToken || !storeName) {
+    getEl("trk-list-body").replaceChildren();
+    setTrkListNote(!apiToken ? "Add your API Token in Settings first." : "No Etsy store detected.");
+    return;
+  }
+  setTrkListNote("Loading…");
+  try {
+    const query = new URLSearchParams({
+      storeName, status, page: String(trkPage), pageSize: String(TRK_PAGE_SIZE), ...trkListFilters(),
+    });
+    const res = await fetch(`${DEFAULT_API_URL}/stores/etsy/tracking-queue/items?${query}`, {
+      headers: { "x-api-key": apiToken },
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const msg = res.status === 404
+        ? "This Sellfern server cannot list queue orders yet."
+        : json?.error?.message || json?.error || `Sellfern API error ${res.status}`;
+      throw new Error(msg);
+    }
+    if (seq !== trkListSeq || status !== trkListStatus) return;
+    const data = json.success && "data" in json ? json.data : json;
+    trkListItems = Array.isArray(data.items) ? data.items : [];
+    if (trkListItems.length === 0 && trkPage > 1) {
+      // The page emptied (rows moved away or filters narrowed): show the first page instead.
+      trkPage = 1;
+      return loadEtsyTrackingList();
+    }
+    const total = data.total ?? trkListItems.length;
+    renderEtsyTrackingList(trkListItems, total);
+    renderTrkPager(total);
+  } catch (err) {
+    if (seq !== trkListSeq) return;
+    trkListItems = [];
+    getEl("trk-list-body").replaceChildren();
+    getEl("btn-trk-list-copy").hidden = true;
+    getEl("trk-list-pager").hidden = true;
+    trkSelected.clear();
+    updateTrkSelection();
+    setTrkListNote(`Could not load the list: ${err.message}`);
+  }
+}
+
+function openEtsyTrackingList(status) {
+  // Clicking the open count again closes the list.
+  trkListStatus = trkListStatus === status ? null : status;
+  trkPage = 1;
+  trkSelected.clear();
+  trkListItems = [];
+  getEl("trk-list-body").replaceChildren();
+  getEl("trk-list-pager").hidden = true;
+  getEl("trk-list-check-head").hidden = !TRK_MARK_ACTION[trkListStatus];
+  updateTrkSelection();
+  document.querySelectorAll(".trk-stat[data-status]").forEach((el) => {
+    el.classList.toggle("active", el.dataset.status === trkListStatus);
+  });
+  getEl("trk-list").hidden = !trkListStatus;
+  if (trkListStatus) loadEtsyTrackingList();
+}
+
+// Failed → Handled (or back): the rows leave the Failed count and are never pushed again.
+// Waiting → push the ticked rows to Etsy now (same push as "Push now", limited to these rows).
+async function pushSelectedEtsyTracking(ids) {
+  if (!confirm(`Push ${ids.length} tracking number(s) to Etsy now?`)) return;
+  const btn = getEl("btn-trk-list-mark");
+  const pushNow = getEl("btn-etsy-push-now");
+  btn.disabled = true;
+  pushNow.disabled = true;
+  btn.textContent = "Pushing…";
+  const box = getEl("trk-last-run");
+  box.classList.remove("success", "error");
+  box.classList.add("loading");
+  getEl("trk-last-run-text").textContent = `Pushing ${ids.length} selected tracking number(s)…`;
+  setTrkListNote("Pushing… you can keep this popup open to follow it.");
+  try {
+    const result = await chrome.runtime.sendMessage({ type: "PUSH_ETSY_TRACKING_SELECTED", ids });
+    if (result?.skipped) {
+      box.classList.remove("loading");
+      getEl("trk-last-run-text").textContent = "A push is already running. Try again in a moment.";
+      trkNextNote = "A push is already running. Try again in a moment.";
+    } else if (!result?.ok) {
+      renderEtsyLastRun({ ...result, ok: false, time: Date.now(), manual: true });
+      trkNextNote = `Push failed: ${result?.error || "unknown error"}`;
+    } else {
+      trkNextNote = `${result.pushed} pushed, ${result.already} already on Etsy, ${result.failed} failed`
+        + (result.stopReason ? `. ${result.stopReason}.` : ".");
+      trkSelected.clear();
+    }
+  } catch (err) {
+    renderEtsyLastRun({ ok: false, time: Date.now(), manual: true, error: err.message });
+    trkNextNote = `Push failed: ${err.message}`;
+  } finally {
+    loadEtsyQueueSummary(); // counts + list; also re-enables Push now
+  }
+}
+
+async function markSelectedEtsyTracking() {
+  const action = TRK_MARK_ACTION[trkListStatus];
+  const ids = [...trkSelected];
+  if (!action || ids.length === 0) return;
+  if (action.push) return pushSelectedEtsyTracking(ids);
+  const btn = getEl("btn-trk-list-mark");
+  btn.disabled = true;
+  btn.textContent = "Saving…";
+  try {
+    const { apiToken, defaultStore } = await storage.get(["apiToken", "defaultStore"]);
+    const res = await fetch(`${DEFAULT_API_URL}/stores/etsy/tracking-queue/resolve`, {
+      method: "POST",
+      headers: { "x-api-key": apiToken, "Content-Type": "application/json" },
+      body: JSON.stringify({ ids, storeName: String(defaultStore || "").trim(), undo: action.undo }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(res.status === 404
+        ? "This Sellfern server cannot mark orders as handled yet."
+        : json?.error?.message || json?.error || `Sellfern API error ${res.status}`);
+    }
+    const data = json.success && "data" in json ? json.data : json;
+    trkSelected.clear();
+    addSystemLog("info", `[Tracking] ${data.updated ?? ids.length} order(s) ${action.done}.`);
+    trkNextNote = `${data.updated ?? ids.length} order(s) ${action.done}.`;
+    loadEtsyQueueSummary(); // reloads the counts and the open list
+  } catch (err) {
+    setTrkListNote(`Could not save: ${err.message}`);
+    updateTrkSelection();
+  }
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function bindEtsyTrackingList() {
+  document.querySelectorAll(".trk-stat[data-status]").forEach((el) => {
+    el.addEventListener("click", () => openEtsyTrackingList(el.dataset.status));
+  });
+  getEl("btn-trk-list-close").addEventListener("click", () => openEtsyTrackingList(trkListStatus));
+  getEl("trk-list-body").addEventListener("change", (e) => {
+    const id = Number(e.target.dataset?.id);
+    if (!id) return;
+    if (e.target.checked) trkSelected.add(id);
+    else trkSelected.delete(id);
+    updateTrkSelection();
+  });
+  getEl("trk-list-check-all").addEventListener("change", (e) => {
+    trkSelected.clear();
+    if (e.target.checked) trkListItems.forEach((i) => trkSelected.add(i.id));
+    getEl("trk-list-body").querySelectorAll("input[data-id]").forEach((box) => { box.checked = e.target.checked; });
+    updateTrkSelection();
+  });
+  getEl("btn-trk-list-mark").addEventListener("click", markSelectedEtsyTracking);
+
+  // Filters and paging: any filter change goes back to page 1.
+  const reloadFirstPage = () => {
+    trkPage = 1;
+    trkSelected.clear();
+    loadEtsyTrackingList();
+  };
+  let searchTimer = null;
+  getEl("trk-list-search").addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(reloadFirstPage, 350);
+  });
+  getEl("trk-list-from").addEventListener("change", reloadFirstPage);
+  getEl("trk-list-to").addEventListener("change", reloadFirstPage);
+  getEl("btn-trk-list-clear").addEventListener("click", () => {
+    getEl("trk-list-search").value = "";
+    getEl("trk-list-from").value = "";
+    getEl("trk-list-to").value = "";
+    reloadFirstPage();
+  });
+  const goToPage = (delta) => {
+    trkPage = Math.max(trkPage + delta, 1);
+    trkSelected.clear();
+    loadEtsyTrackingList();
+  };
+  getEl("btn-trk-page-prev").addEventListener("click", () => goToPage(-1));
+  getEl("btn-trk-page-next").addEventListener("click", () => goToPage(1));
+  getEl("trk-page-nums").addEventListener("click", (e) => {
+    const p = Number(e.target.closest("button[data-page]")?.dataset.page);
+    if (p && p !== trkPage) goToPage(p - trkPage);
+  });
+  getEl("trk-list-body").addEventListener("click", async (e) => {
+    const cell = e.target.closest("td[data-copy]");
+    if (!cell?.dataset.copy) return;
+    if (await copyText(cell.dataset.copy)) setTrkListNote(`Copied ${cell.dataset.copy}`);
+  });
+  getEl("btn-trk-list-copy").addEventListener("click", async () => {
+    const withError = trkListStatus === "failed" || trkListItems.some((i) => i.last_error && i.status !== "done");
+    const header = ["Order ID", "Customer", "Carrier", "Tracking number", "Date", ...(withError ? ["Error"] : [])];
+    const clean = (v) => String(v ?? "").replace(/[\t\r\n]+/g, " ");
+    const lines = trkListItems.map((i) => [
+      i.order_id, i.customer_name, trkCarrierText(i) || i.carrier, i.tracking_code, trkFormatDate(i.pushed_at),
+      ...(withError ? [i.last_error] : []),
+    ].map(clean).join("\t"));
+    const ok = await copyText([header.join("\t"), ...lines].join("\n"));
+    setTrkListNote(ok ? `Copied ${trkListItems.length} rows. Paste into Sheets or Excel.` : "Could not copy.");
+  });
+}
+
 function refreshEtsyTrackingTab() {
   renderEtsyAutoPush();
   loadEtsyQueueSummary();
@@ -2424,6 +2844,7 @@ function refreshEtsyTrackingTab() {
 function bindEtsyTrackingPush() {
   bindMainTabs();
   bindEtsyAutoPushCard();
+  bindEtsyTrackingList();
   getEl("btn-etsy-queue-refresh").addEventListener("click", loadEtsyQueueSummary);
   getEl("trk-setup-action").addEventListener("click", () => openSettingsView());
 

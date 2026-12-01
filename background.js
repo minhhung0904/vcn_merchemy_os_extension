@@ -67,6 +67,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message.type === "PUSH_ETSY_TRACKING_SELECTED") {
+    runTrackingPush({ manual: true, ids: Array.isArray(message.ids) ? message.ids : [] })
+      .then((result) => sendResponse(result))
+      .catch((err) => sendResponse({ ok: false, error: err.message }));
+    return true;
+  }
+
   if (message.type === "GET_FLOW_BOARDS") {
     handleGetFlowBoards()
       .then((boards) => sendResponse({ ok: true, boards }))
