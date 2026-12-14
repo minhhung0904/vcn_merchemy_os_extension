@@ -383,7 +383,7 @@ export async function runTrackingPush({ manual = false, ids = null } = {}) {
   let storeName = "";
   let stopReason = "";
   try {
-    const { apiToken, defaultStore } = await storageGet(["apiToken", "defaultStore"]);
+    const { apiToken, defaultStore, shopId } = await storageGet(["apiToken", "defaultStore", "shopId"]);
     if (!apiToken) return { ok: false, error: "No API token configured" };
     storeName = String(defaultStore || "").trim();
     if (!storeName) {
@@ -401,7 +401,8 @@ export async function runTrackingPush({ manual = false, ids = null } = {}) {
 
     let afterId = manual && !picked ? 0 : null;
     for (let batch = 1; ; batch += 1) {
-      const query = new URLSearchParams({ storeName });
+      // The shop id is the stable identity; the name is kept for older Sellfern servers.
+      const query = new URLSearchParams({ storeName, ...(shopId ? { etsyShopId: String(shopId) } : {}) });
       if (afterId !== null) query.set("afterId", String(afterId));
       if (picked) query.set("ids", chunks[batch - 1].join(","));
       const queue = await sellfernFetch(`/stores/etsy/tracking-queue?${query}`);

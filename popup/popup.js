@@ -97,16 +97,23 @@ async function loadShopifyStoreOptions() {
     const shopifyStores = (stores || []).filter(s => s.platform?.toLowerCase() === 'shopify');
 
     select.innerHTML = '<option value="">-- Select a Sellfern store --</option>';
+    // The value is the Sellfern store id: names may repeat or be renamed.
+    const nameCount = shopifyStores.reduce((m, s) => m.set(s.name, (m.get(s.name) || 0) + 1), new Map());
     shopifyStores.forEach(s => {
       const opt = document.createElement('option');
-      opt.value = s.name;
-      opt.textContent = s.name;
+      opt.value = String(s.id);
+      opt.dataset.name = s.name;
+      opt.textContent = nameCount.get(s.name) > 1 ? `${s.name} (#${s.id})` : s.name;
       select.appendChild(opt);
     });
 
-    const { shopifyStoreName } = await storage.get(['shopifyStoreName']);
-    if (shopifyStoreName && shopifyStores.some(s => s.name === shopifyStoreName)) {
-      select.value = shopifyStoreName;
+    const { shopifyStoreId, shopifyStoreName } = await storage.get(['shopifyStoreId', 'shopifyStoreName']);
+    if (shopifyStoreId && shopifyStores.some(s => Number(s.id) === Number(shopifyStoreId))) {
+      select.value = String(shopifyStoreId);
+    } else if (shopifyStoreName) {
+      // Mapping saved by an older version (name only): pre-select it only when unambiguous.
+      const byName = shopifyStores.filter(s => s.name === shopifyStoreName);
+      if (byName.length === 1) select.value = String(byName[0].id);
     }
   } catch (e) {
     select.innerHTML = '<option value="">-- Failed to load list, click Refresh --</option>';
@@ -846,7 +853,12 @@ async function isStoreRegistered(storeName) {
     if (!res.ok) return true; // If API fails, allow to avoid blocking
     const response = await res.json();
     const stores = response.success ? response.data : response;
-    return stores.some(s => s.name?.toLowerCase() === storeName.toLowerCase() && s.platform?.toLowerCase() === selectedPlatform);
+    const ofPlatform = stores.filter(s => s.platform?.toLowerCase() === selectedPlatform);
+    // By identity first: the detected Etsy shop id or the mapped Shopify store id.
+    const ids = await storage.get(["shopId", "shopifyStoreId"]);
+    if (selectedPlatform === "etsy" && ids.shopId && ofPlatform.some(s => String(s.etsy_shop_id || "") === String(ids.shopId))) return true;
+    if (selectedPlatform === "shopify" && ids.shopifyStoreId && ofPlatform.some(s => Number(s.id) === Number(ids.shopifyStoreId))) return true;
+    return ofPlatform.some(s => s.name?.toLowerCase() === storeName.toLowerCase());
   } catch (e) {
     console.error("Failed to check store existence:", e);
     return true; // Allow if network fails
@@ -1165,9 +1177,10 @@ function bindMainEvents() {
 
   if (btnSaveShopifyMap) {
     btnSaveShopifyMap.addEventListener("click", async () => {
-      const name = selectShopifyStore.value;
-      if (!name) return;
-      await storage.set({ shopifyStoreName: name });
+      const id = Number(selectShopifyStore.value);
+      if (!id) return;
+      const name = selectShopifyStore.selectedOptions[0]?.dataset.name || '';
+      await storage.set({ shopifyStoreId: id, shopifyStoreName: name });
       updateStoreWarningUI(name, true); // guaranteed registered — came from the Sellfern store list itself
       renderShopifyMapViewMode(name);
       setStatus("success", "✅", `Mapped to store "${name}".`, true);
@@ -2383,7 +2396,8 @@ async function loadEtsyQueueSummary() {
     : null;
   storesEl.textContent = "Loading…";
   try {
-    const query = `storeName=${encodeURIComponent(storeName)}`;
+    const { shopId } = await storage.get(["shopId"]);
+    const query = new URLSearchParams({ storeName, ...(shopId ? { etsyShopId: String(shopId) } : {}) });
     const res = await fetch(`${DEFAULT_API_URL}/stores/etsy/tracking-queue/summary?${query}`, {
       headers: { "x-api-key": apiToken },
     });
@@ -2637,8 +2651,10 @@ async function loadEtsyTrackingList() {
   }
   setTrkListNote("Loading…");
   try {
+    const { shopId } = await storage.get(["shopId"]);
     const query = new URLSearchParams({
       storeName, status, page: String(trkPage), pageSize: String(TRK_PAGE_SIZE), ...trkListFilters(),
+      ...(shopId ? { etsyShopId: String(shopId) } : {}),
     });
     const res = await fetch(`${DEFAULT_API_URL}/stores/etsy/tracking-queue/items?${query}`, {
       headers: { "x-api-key": apiToken },
@@ -2735,11 +2751,11 @@ async function markSelectedEtsyTracking() {
   btn.disabled = true;
   btn.textContent = "Saving…";
   try {
-    const { apiToken, defaultStore } = await storage.get(["apiToken", "defaultStore"]);
+    const { apiToken, defaultStore, shopId } = await storage.get(["apiToken", "defaultStore", "shopId"]);
     const res = await fetch(`${DEFAULT_API_URL}/stores/etsy/tracking-queue/resolve`, {
       method: "POST",
       headers: { "x-api-key": apiToken, "Content-Type": "application/json" },
-      body: JSON.stringify({ ids, storeName: String(defaultStore || "").trim(), undo: action.undo }),
+      body: JSON.stringify({ ids, storeName: String(defaultStore || "").trim(), etsyShopId: shopId ? String(shopId) : undefined, undo: action.undo }),
     });
     const json = await res.json().catch(() => ({}));
     if (!res.ok) {

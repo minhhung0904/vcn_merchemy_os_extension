@@ -174,14 +174,20 @@ async function handlePushOrders(orders) {
     throw new Error("No API token configured. Please set it in the extension Settings.");
   if (!orders?.length) throw new Error("No orders to push.");
 
-  const storeName = defaultStore || orders[0]?.storeName;
-  const platform = orders[0]?.platform || 'etsy';
-  if (storeName) {
-    const isRegistered = await checkStoreRegistered(storeName, apiToken, platform);
-    if (!isRegistered) {
-      throw new Error(`Store "${storeName}" is not in this organization. Please contact your admin to add this store before pushing to Sellfern.`);
-    }
-  }
+  // Sellfern identifies the store by id (not by its display name, which can repeat or change):
+  // pick the target store once and stamp its id on every order.
+  const platform = String(orders[0]?.platform || 'etsy').toLowerCase();
+  const storeName = platform === 'shopify'
+    ? orders[0]?.storeName
+    : (defaultStore || orders[0]?.storeName);
+  const target = await resolveTargetStore(apiToken, platform, storeName);
+  orders = orders.map((order) => ({
+    ...order,
+    platform,
+    storeId: target.store.id,
+    storeName: target.store.name,
+    ...(target.externalShopId ? { externalShopId: target.externalShopId } : {}),
+  }));
 
   const CHUNK_SIZE = 50;
   let pushed = 0;
@@ -237,25 +243,64 @@ async function addSystemLog(type, message) {
   await new Promise((res) => chrome.storage.local.set({ systemLogs }, res));
 }
 
-async function checkStoreRegistered(storeName, apiToken, platform = "etsy") {
-  if (!storeName) return true;
+// GET /stores: the stores this token may import into (non-admins only see assigned stores).
+async function fetchSellfernStores(apiToken) {
+  let res;
   try {
-    const url = DEFAULT_API_URL + "/stores";
-    const res = await fetch(url, {
+    res = await fetch(DEFAULT_API_URL + "/stores", {
       method: "GET",
-      headers: {
-        "Content-Type": "application/json",
-        "x-api-key": apiToken
-      }
+      headers: { "Content-Type": "application/json", "x-api-key": apiToken },
     });
-
-    if (!res.ok) return true; // Ignore validation if API is unreachable
-    const response = await res.json();
-    const stores = response.success ? response.data : response;
-    return stores.some(s => s.name?.toLowerCase() === storeName.toLowerCase() && s.platform?.toLowerCase() === platform.toLowerCase());
   } catch (e) {
-    return true; // Ignore if network disconnects
+    throw new Error("Could not reach Sellfern to check the store. Orders were not pushed; try again.");
   }
+  if (res.status === 401) throw new Error("Invalid or expired API token. Please update it in the extension Settings.");
+  if (!res.ok) throw new Error(`Could not load Sellfern stores (HTTP ${res.status}). Orders were not pushed; try again.`);
+  const response = await res.json();
+  const stores = response.success ? response.data : response;
+  return Array.isArray(stores) ? stores : [];
+}
+
+const samePlatform = (store, platform) => String(store.platform || "").toLowerCase() === platform;
+const sameName = (store, name) => String(store.name || "").trim().toLowerCase() === String(name || "").trim().toLowerCase();
+
+/**
+ * The Sellfern store to push into, plus the shop identity to send along:
+ *   Etsy:    the store linked to the detected Etsy shop id, else the remembered store id,
+ *            else the one store with the detected/typed name.
+ *   Shopify: the mapped store id, else the one store with the mapped name.
+ * Remembers the chosen id so later pushes no longer depend on the name. Never guesses:
+ * a missing or ambiguous match stops the push.
+ */
+async function resolveTargetStore(apiToken, platform, storeName) {
+  const settings = await new Promise((res) =>
+    chrome.storage.local.get(["shopId", "etsyStoreId", "shopifyStoreId", "shopifyHandle"], res));
+  const stores = (await fetchSellfernStores(apiToken)).filter((s) => samePlatform(s, platform));
+  const notFound = (label) => new Error(`Store "${label}" is not in this organization. Please contact your admin to add this store before pushing to Sellfern.`);
+
+  if (platform === "etsy") {
+    const shopId = String(settings.shopId || "").trim();
+    let store = shopId ? stores.find((s) => String(s.etsy_shop_id || "") === shopId) : null;
+    if (!store && settings.etsyStoreId) store = stores.find((s) => Number(s.id) === Number(settings.etsyStoreId));
+    if (!store) {
+      const byName = stores.filter((s) => sameName(s, storeName));
+      if (byName.length > 1) throw new Error(`Several Sellfern stores are named "${storeName}". Ask your admin to link this Etsy shop (ID ${shopId || "unknown"}) to one of them.`);
+      store = byName[0];
+    }
+    if (!store) throw notFound(storeName || `Etsy shop ${shopId || ""}`.trim());
+    await new Promise((res) => chrome.storage.local.set({ etsyStoreId: store.id }, res));
+    return { store, externalShopId: shopId || null };
+  }
+
+  let store = settings.shopifyStoreId ? stores.find((s) => Number(s.id) === Number(settings.shopifyStoreId)) : null;
+  if (!store) {
+    const byName = stores.filter((s) => sameName(s, storeName));
+    if (byName.length > 1) throw new Error(`Several Sellfern stores are named "${storeName}". Re-select the store in "Map to Sellfern Store".`);
+    store = byName[0];
+  }
+  if (!store) throw notFound(storeName);
+  await new Promise((res) => chrome.storage.local.set({ shopifyStoreId: store.id }, res));
+  return { store, externalShopId: String(settings.shopifyHandle || "").trim() || null };
 }
 
 // ─── Auto-Sync (Custom Schedule) ────────────────────────────────────────────────
