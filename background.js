@@ -439,7 +439,7 @@ async function setupShopifySyncAlarm() {
 
 chrome.alarms.onAlarm.addListener(async (alarm) => {
   if (alarm.name === "autoSync") {
-    const { shopId, defaultStore, autoSyncEnabled, orderStates, completedTimeframe } = await new Promise((res) => chrome.storage.local.get(["shopId", "defaultStore", "autoSyncEnabled", "orderStates", "completedTimeframe"], res));
+    let { shopId, defaultStore, autoSyncEnabled, orderStates, completedTimeframe } = await new Promise((res) => chrome.storage.local.get(["shopId", "defaultStore", "autoSyncEnabled", "orderStates", "completedTimeframe"], res));
 
     if (autoSyncEnabled !== true) {
       return;
@@ -539,6 +539,11 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
               shopId = detectedShopId;
               defaultStore = detectedStoreName || defaultStore || "Etsy Shop";
               await chrome.storage.local.set({ shopId, defaultStore });
+            } else if (shopId && detectedStoreName && defaultStore
+              && detectedStoreName.toLowerCase() !== defaultStore.toLowerCase()) {
+              // Another shop is open but its id could not be read: never import it as the old shop.
+              // The check below stops this run.
+              shopId = "";
             }
           }
 

@@ -385,7 +385,10 @@ export async function runTrackingPush({ manual = false, ids = null } = {}) {
   try {
     const { apiToken, defaultStore, shopId } = await storageGet(["apiToken", "defaultStore", "shopId"]);
     if (!apiToken) return { ok: false, error: "No API token configured" };
-    storeName = String(defaultStore || "").trim();
+    // The shop id alone is enough: Sellfern finds the store by it. The name is for messages and
+    // for older Sellfern servers.
+    const detectedName = String(defaultStore || "").trim();
+    storeName = detectedName || (shopId ? `Etsy shop #${shopId}` : "");
     if (!storeName) {
       if (!manual) return { ok: true, skipped: "no store detected" };
       throw new Error("No Etsy store detected. Open your Etsy shop and click Auto Detect in the Get Orders tab.");
@@ -402,7 +405,7 @@ export async function runTrackingPush({ manual = false, ids = null } = {}) {
     let afterId = manual && !picked ? 0 : null;
     for (let batch = 1; ; batch += 1) {
       // The shop id is the stable identity; the name is kept for older Sellfern servers.
-      const query = new URLSearchParams({ storeName, ...(shopId ? { etsyShopId: String(shopId) } : {}) });
+      const query = new URLSearchParams({ ...(detectedName ? { storeName: detectedName } : {}), ...(shopId ? { etsyShopId: String(shopId) } : {}) });
       if (afterId !== null) query.set("afterId", String(afterId));
       if (picked) query.set("ids", chunks[batch - 1].join(","));
       const queue = await sellfernFetch(`/stores/etsy/tracking-queue?${query}`);

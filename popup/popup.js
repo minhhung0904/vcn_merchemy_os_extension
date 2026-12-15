@@ -1012,8 +1012,15 @@ async function autoDetectShopIdActiveTab() {
     
     if (result?.result) {
       const { shopId, storeName } = result.result;
+      const previous = await storage.get(["shopId", "defaultStore"]);
+      if (!shopId && storeName && previous.shopId
+        && storeName.toLowerCase() !== String(previous.defaultStore || "").trim().toLowerCase()) {
+        // Another shop whose id could not be read: drop the previous shop's id, or orders and
+        // tracking would still go to the previous shop.
+        getEl("input-shopid").value = "";
+        await storage.set({ shopId: "" });
+      }
       if (shopId) {
-        const previous = await storage.get(["shopId"]);
         getEl("input-shopid").value = shopId;
         await storage.set({ shopId });
         // Another shop whose name could not be read: drop the previous shop's name.
@@ -2389,6 +2396,18 @@ function setupIssueFromStatus(status, fallback) {
   };
 }
 
+// The Etsy shop the Push Tracking tab works for. The shop id is enough; the name is for display
+// and for older Sellfern servers.
+async function getTrackingShop() {
+  const { defaultStore, shopId } = await storage.get(["defaultStore", "shopId"]);
+  const name = String(defaultStore || "").trim();
+  return {
+    shopId: shopId ? String(shopId) : "",
+    label: name || (shopId ? `Etsy shop #${shopId}` : ""),
+    query: { ...(name ? { storeName: name } : {}), ...(shopId ? { etsyShopId: String(shopId) } : {}) },
+  };
+}
+
 function renderEtsyTrackingStore(storeName) {
   const el = getEl("trk-store-name");
   el.classList.toggle("missing", !storeName);
@@ -2400,8 +2419,9 @@ function renderEtsyTrackingStore(storeName) {
 async function loadEtsyQueueSummary() {
   const ids = ["pending", "processing", "done", "failed", "resolved"];
   const storesEl = getEl("trk-stores");
-  const { apiToken, defaultStore } = await storage.get(["apiToken", "defaultStore"]);
-  const storeName = String(defaultStore || "").trim();
+  const { apiToken } = await storage.get(["apiToken"]);
+  const shop = await getTrackingShop();
+  const storeName = shop.label;
   renderEtsyTrackingStore(storeName);
   ids.forEach((s) => { getEl(`trk-count-${s}`).textContent = "–"; });
   storesEl.textContent = "";
@@ -2427,8 +2447,7 @@ async function loadEtsyQueueSummary() {
     : null;
   storesEl.textContent = "Loading…";
   try {
-    const { shopId } = await storage.get(["shopId"]);
-    const query = new URLSearchParams({ storeName, ...(shopId ? { etsyShopId: String(shopId) } : {}) });
+    const query = new URLSearchParams(shop.query);
     const res = await fetch(`${DEFAULT_API_URL}/stores/etsy/tracking-queue/summary?${query}`, {
       headers: { "x-api-key": apiToken },
     });
@@ -2444,7 +2463,8 @@ async function loadEtsyQueueSummary() {
     if (!connected) {
       renderEtsyTrackingSetup({
         title: `"${storeName}" is not connected to Etsy`,
-        text: "In Sellfern, go to Settings → Stores, edit this store, choose Use Your Own API Key, enter your Etsy app Keystring and Shared Secret, tick Connect through the Sellfern extension and click Connect. The store name in Sellfern must match the Etsy shop name.",
+        text: "In Sellfern, go to Settings → Stores, edit this store, choose Use Your Own API Key, enter your Etsy app Keystring and Shared Secret, tick Connect through the Sellfern extension and click Connect."
+          + (shop.shopId ? ` The Etsy Shop ID of the store in Sellfern must be ${shop.shopId}.` : " The store name in Sellfern must match the Etsy shop name."),
       });
     } else {
       renderEtsyTrackingSetup(lastIssue);
@@ -2672,20 +2692,18 @@ async function loadEtsyTrackingList() {
   const status = trkListStatus;
   if (!status) return;
   const seq = ++trkListSeq;
-  const { apiToken, defaultStore } = await storage.get(["apiToken", "defaultStore"]);
-  const storeName = String(defaultStore || "").trim();
+  const { apiToken } = await storage.get(["apiToken"]);
+  const shop = await getTrackingShop();
   getEl("trk-list-title").textContent = `${TRK_STATUS_LABEL[status]} orders`;
-  if (!apiToken || !storeName) {
+  if (!apiToken || !shop.label) {
     getEl("trk-list-body").replaceChildren();
     setTrkListNote(!apiToken ? "Add your API Token in Settings first." : "No Etsy store detected.");
     return;
   }
   setTrkListNote("Loading…");
   try {
-    const { shopId } = await storage.get(["shopId"]);
     const query = new URLSearchParams({
-      storeName, status, page: String(trkPage), pageSize: String(TRK_PAGE_SIZE), ...trkListFilters(),
-      ...(shopId ? { etsyShopId: String(shopId) } : {}),
+      ...shop.query, status, page: String(trkPage), pageSize: String(TRK_PAGE_SIZE), ...trkListFilters(),
     });
     const res = await fetch(`${DEFAULT_API_URL}/stores/etsy/tracking-queue/items?${query}`, {
       headers: { "x-api-key": apiToken },
@@ -2782,11 +2800,12 @@ async function markSelectedEtsyTracking() {
   btn.disabled = true;
   btn.textContent = "Saving…";
   try {
-    const { apiToken, defaultStore, shopId } = await storage.get(["apiToken", "defaultStore", "shopId"]);
+    const { apiToken } = await storage.get(["apiToken"]);
+    const shop = await getTrackingShop();
     const res = await fetch(`${DEFAULT_API_URL}/stores/etsy/tracking-queue/resolve`, {
       method: "POST",
       headers: { "x-api-key": apiToken, "Content-Type": "application/json" },
-      body: JSON.stringify({ ids, storeName: String(defaultStore || "").trim(), etsyShopId: shopId ? String(shopId) : undefined, undo: action.undo }),
+      body: JSON.stringify({ ids, ...shop.query, undo: action.undo }),
     });
     const json = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -2934,6 +2953,6 @@ function bindEtsyTrackingPush() {
     if (area !== "local") return;
     if (changes.etsyTrackingStatus) renderEtsyLastRun(changes.etsyTrackingStatus.newValue);
     const trackingOpen = getEl("tab-tracking").style.display !== "none";
-    if ((changes.defaultStore || changes.etsyTrackingSetupIssue || changes.apiToken) && trackingOpen) loadEtsyQueueSummary();
+    if ((changes.defaultStore || changes.shopId || changes.etsyTrackingSetupIssue || changes.apiToken) && trackingOpen) loadEtsyQueueSummary();
   });
 }
