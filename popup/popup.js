@@ -50,6 +50,25 @@ function applyPlatformUI() {
 
 // ─── Shopify → Sellfern store mapping (view/edit, like the Settings token) ──
 
+// The mapping is kept per Shopify store (shopifyStoreByHandle); shopifyStoreId/Name always
+// hold the mapping of the detected handle. Switching stores swaps it, so orders of one
+// Shopify store never go to the Sellfern store mapped to another.
+async function setShopifyHandle(handle) {
+  const s = await storage.get(["shopifyHandle", "shopifyStoreByHandle", "shopifyStoreId", "shopifyStoreName"]);
+  const byHandle = { ...(s.shopifyStoreByHandle || {}) };
+  // Older versions saved one mapping: it belongs to the handle detected back then.
+  if (s.shopifyHandle && s.shopifyStoreName && !byHandle[s.shopifyHandle]) {
+    byHandle[s.shopifyHandle] = { id: s.shopifyStoreId || null, name: s.shopifyStoreName };
+  }
+  const mapped = byHandle[handle];
+  await storage.set({
+    shopifyHandle: handle,
+    shopifyStoreByHandle: byHandle,
+    shopifyStoreId: mapped?.id || null,
+    shopifyStoreName: mapped?.name || "",
+  });
+}
+
 function showShopifyMapMode(mode) {
   const viewEl = getEl('shopify-map-view');
   const editEl = getEl('shopify-map-edit');
@@ -905,7 +924,7 @@ async function autoDetectShopifyHandleActiveTab() {
     const handle = m[1];
     getEl("input-shopid").value = handle;
     getEl("input-store").value = handle;
-    await storage.set({ shopifyHandle: handle });
+    await setShopifyHandle(handle);
 
     const { shopifyStoreName } = await storage.get(["shopifyStoreName"]);
     if (shopifyStoreName) {
@@ -994,8 +1013,14 @@ async function autoDetectShopIdActiveTab() {
     if (result?.result) {
       const { shopId, storeName } = result.result;
       if (shopId) {
+        const previous = await storage.get(["shopId"]);
         getEl("input-shopid").value = shopId;
-        storage.set({ shopId });
+        await storage.set({ shopId });
+        // Another shop whose name could not be read: drop the previous shop's name.
+        if (!storeName && previous.shopId && String(previous.shopId) !== String(shopId)) {
+          getEl("input-store").value = "";
+          await storage.set({ defaultStore: "" });
+        }
       }
       if (storeName) {
         getEl("input-store").value = storeName;
@@ -1180,7 +1205,12 @@ function bindMainEvents() {
       const id = Number(selectShopifyStore.value);
       if (!id) return;
       const name = selectShopifyStore.selectedOptions[0]?.dataset.name || '';
-      await storage.set({ shopifyStoreId: id, shopifyStoreName: name });
+      const { shopifyHandle, shopifyStoreByHandle } = await storage.get(["shopifyHandle", "shopifyStoreByHandle"]);
+      await storage.set({
+        shopifyStoreId: id,
+        shopifyStoreName: name,
+        ...(shopifyHandle ? { shopifyStoreByHandle: { ...(shopifyStoreByHandle || {}), [shopifyHandle]: { id, name } } } : {}),
+      });
       updateStoreWarningUI(name, true); // guaranteed registered — came from the Sellfern store list itself
       renderShopifyMapViewMode(name);
       setStatus("success", "✅", `Mapped to store "${name}".`, true);
@@ -1586,7 +1616,8 @@ async function onScrape() {
 
     if (!response?.ok) throw new Error(response?.error || "Scrape failed");
 
-    loadScrapedOrders(response.orders);
+    // Remember the shop the orders came from; another one may be detected before the push.
+    loadScrapedOrders(response.orders.map((o) => ({ ...o, externalShopId: String(response.shopId || shopId || "") })));
 
     const isCompletedTab = orderStateLabel.toLowerCase().includes('completed') || orderStateLabel.toLowerCase().includes('finish');
     const timeInfo = isCompletedTab ? `, Time: ${timeframeValue}` : '';
@@ -1666,7 +1697,7 @@ async function onScrapeShopify() {
 
     if (!response?.ok) throw new Error(response?.error || "Scrape failed");
 
-    loadScrapedOrders(response.orders);
+    loadScrapedOrders(response.orders.map((o) => ({ ...o, externalShopId: shopHandle })));
 
     if (allScrapedOrders.length === 0) {
       setStatus("error", "⚠️", "No orders found for this shop.", true);

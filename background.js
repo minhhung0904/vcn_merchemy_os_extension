@@ -177,10 +177,12 @@ async function handlePushOrders(orders) {
   // Sellfern identifies the store by id (not by its display name, which can repeat or change):
   // pick the target store once and stamp its id on every order.
   const platform = String(orders[0]?.platform || 'etsy').toLowerCase();
-  const storeName = platform === 'shopify'
-    ? orders[0]?.storeName
+  // Orders carry the shop they were fetched from: another shop may have been detected since.
+  const shopRef = orders[0]?.externalShopId;
+  const storeName = platform === 'shopify' || shopRef
+    ? (orders[0]?.storeName || (shopRef ? "" : defaultStore))
     : (defaultStore || orders[0]?.storeName);
-  const target = await resolveTargetStore(apiToken, platform, storeName);
+  const target = await resolveTargetStore(apiToken, platform, storeName, shopRef);
   orders = orders.map((order) => ({
     ...order,
     platform,
@@ -265,42 +267,69 @@ const samePlatform = (store, platform) => String(store.platform || "").toLowerCa
 const sameName = (store, name) => String(store.name || "").trim().toLowerCase() === String(name || "").trim().toLowerCase();
 
 /**
- * The Sellfern store to push into, plus the shop identity to send along:
- *   Etsy:    the store linked to the detected Etsy shop id, else the remembered store id,
- *            else the one store with the detected/typed name.
- *   Shopify: the mapped store id, else the one store with the mapped name.
- * Remembers the chosen id so later pushes no longer depend on the name. Never guesses:
- * a missing or ambiguous match stops the push.
+ * The Sellfern store to push into, plus the shop identity to send along. `shopRef` is the shop
+ * the orders were read from (Etsy shop id / Shopify handle), stamped when they were fetched.
+ *   Etsy:    the store linked to that Etsy shop id, else the store remembered for that same
+ *            shop, else the one store with the shop's name that is not linked to another shop.
+ *   Shopify: the store mapped to that handle ("Map to Sellfern Store").
+ * Choices are remembered per shop, so switching shops never reuses another shop's store.
+ * Never guesses: a missing or ambiguous match stops the push.
  */
-async function resolveTargetStore(apiToken, platform, storeName) {
+async function resolveTargetStore(apiToken, platform, storeName, shopRef) {
   const settings = await new Promise((res) =>
-    chrome.storage.local.get(["shopId", "etsyStoreId", "shopifyStoreId", "shopifyHandle"], res));
+    chrome.storage.local.get(["shopId", "etsyStoreByShop", "shopifyStoreByHandle", "shopifyStoreId", "shopifyHandle"], res));
   const stores = (await fetchSellfernStores(apiToken)).filter((s) => samePlatform(s, platform));
   const notFound = (label) => new Error(`Store "${label}" is not in this organization. Please contact your admin to add this store before pushing to Sellfern.`);
+  const byId = (id) => (id ? stores.find((s) => Number(s.id) === Number(id)) : null);
 
   if (platform === "etsy") {
-    const shopId = String(settings.shopId || "").trim();
+    const shopId = String(shopRef || settings.shopId || "").trim();
+    const remembered = settings.etsyStoreByShop || {};
+    // A store linked to a different Etsy shop can never be this shop's store.
+    const linkedElsewhere = (s) => Boolean(shopId && s.etsy_shop_id && String(s.etsy_shop_id) !== shopId);
+
     let store = shopId ? stores.find((s) => String(s.etsy_shop_id || "") === shopId) : null;
-    if (!store && settings.etsyStoreId) store = stores.find((s) => Number(s.id) === Number(settings.etsyStoreId));
-    if (!store) {
-      const byName = stores.filter((s) => sameName(s, storeName));
-      if (byName.length > 1) throw new Error(`Several Sellfern stores are named "${storeName}". Ask your admin to link this Etsy shop (ID ${shopId || "unknown"}) to one of them.`);
-      store = byName[0];
+    if (!store && shopId) {
+      const known = byId(remembered[shopId]);
+      if (known && !linkedElsewhere(known)) store = known;
     }
-    if (!store) throw notFound(storeName || `Etsy shop ${shopId || ""}`.trim());
-    await new Promise((res) => chrome.storage.local.set({ etsyStoreId: store.id }, res));
+    if (!store) {
+      const named = stores.filter((s) => sameName(s, storeName));
+      const usable = named.filter((s) => !linkedElsewhere(s));
+      if (usable.length > 1) throw new Error(`Several Sellfern stores are named "${storeName}". Ask your admin to set the Etsy Shop ID (${shopId || "unknown"}) on the right one.`);
+      if (!usable.length && named.length) throw new Error(`Store "${storeName}" in Sellfern is linked to another Etsy shop (#${named[0].etsy_shop_id}), but this shop is #${shopId}. Ask your admin to set the Etsy Shop ID on the right store.`);
+      store = usable[0];
+    }
+    if (!store) throw notFound(storeName || `Etsy shop ${shopId}`.trim());
+    if (shopId) {
+      await new Promise((res) => chrome.storage.local.set({ etsyStoreByShop: { ...remembered, [shopId]: store.id } }, res));
+    }
     return { store, externalShopId: shopId || null };
   }
 
-  let store = settings.shopifyStoreId ? stores.find((s) => Number(s.id) === Number(settings.shopifyStoreId)) : null;
-  if (!store) {
-    const byName = stores.filter((s) => sameName(s, storeName));
-    if (byName.length > 1) throw new Error(`Several Sellfern stores are named "${storeName}". Re-select the store in "Map to Sellfern Store".`);
-    store = byName[0];
+  const handle = String(shopRef || settings.shopifyHandle || "").trim();
+  const mappings = settings.shopifyStoreByHandle || {};
+  const mapped = handle ? mappings[handle] : null;
+  // The single mapping older versions saved belongs to the currently detected handle only.
+  const isCurrent = !handle || handle === settings.shopifyHandle;
+  const mappedId = mapped ? mapped.id : (isCurrent ? settings.shopifyStoreId : null);
+  if (!mapped && !isCurrent) {
+    throw new Error(`Shopify store "${handle}" is not mapped to a Sellfern store. Select it in "Map to Sellfern Store" first.`);
   }
-  if (!store) throw notFound(storeName);
-  await new Promise((res) => chrome.storage.local.set({ shopifyStoreId: store.id }, res));
-  return { store, externalShopId: String(settings.shopifyHandle || "").trim() || null };
+  let store = byId(mappedId);
+  if (!store && mappedId) {
+    throw new Error(`The Sellfern store mapped to "${handle}" is no longer available. Re-select it in "Map to Sellfern Store".`);
+  }
+  if (!store) {
+    const named = stores.filter((s) => sameName(s, mapped?.name || storeName));
+    if (named.length > 1) throw new Error(`Several Sellfern stores are named "${mapped?.name || storeName}". Re-select the store in "Map to Sellfern Store".`);
+    store = named[0];
+  }
+  if (!store) throw notFound(mapped?.name || storeName);
+  const save = isCurrent ? { shopifyStoreId: store.id } : {};
+  if (handle) save.shopifyStoreByHandle = { ...mappings, [handle]: { id: store.id, name: store.name } };
+  await new Promise((res) => chrome.storage.local.set(save, res));
+  return { store, externalShopId: handle || null };
 }
 
 // ─── Auto-Sync (Custom Schedule) ────────────────────────────────────────────────
@@ -577,7 +606,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
         throw new Error(response?.error || "[Auto-Sync] Scrape failed in content script.");
       }
 
-      const orders = response.orders || [];
+      const orders = (response.orders || []).map((o) => ({ ...o, externalShopId: String(response.shopId || shopId) }));
 
       if (orders.length > 0) {
         const result = await handlePushOrders(orders);
@@ -666,7 +695,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
         throw new Error(response?.error || "[Auto-Sync] Shopify scrape failed in content script.");
       }
 
-      const orders = response.orders || [];
+      const orders = (response.orders || []).map((o) => ({ ...o, externalShopId: shopifyHandle }));
 
       if (orders.length > 0) {
         const result = await handlePushOrders(orders);
