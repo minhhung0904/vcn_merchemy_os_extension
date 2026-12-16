@@ -827,8 +827,12 @@ function updateStoreWarningUI(storeName, registered) {
   const warningStoreName = document.getElementById("warning-store-name");
   const hasStore = Boolean(storeName);
 
+  // Shopify: a detected but not yet mapped store has a handle in the box and no Sellfern name.
+  const detectedHandle = selectedPlatform === "shopify" ? getEl("input-store").value.trim() : "";
   const noStoreHint = selectedPlatform === "shopify"
-    ? "Please open your Shopify Admin, click Auto Detect, then map it to a Sellfern store below."
+    ? detectedHandle
+      ? `Store "${detectedHandle}" detected. Select its Sellfern store below and click Save.`
+      : "Please open your Shopify Admin, click Auto Detect, then map it to a Sellfern store below."
     : "Please open Etsy and click Auto Detect to get store information.";
 
   if (warningIcon) {
