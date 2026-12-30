@@ -4,8 +4,8 @@
 // network. Sellfern only keeps the queue and the tokens:
 //   1. Connect:  Etsy redirects to http://localhost:8080/callback; we read code+state from that
 //                navigation and hand them to Sellfern, which stores the tokens.
-//   2. Push:     on a schedule the user sets in the popup (Push Tracking tab: daily at a time, or
-//                every N hours from a start time; default every hour, can be turned off) and on demand, we claim the pending rows from Sellfern, call
+//   2. Push:     on demand from the popup (the scheduled push is turned off for now, see
+//                [AUTO-DISABLED] below), we claim the pending rows from Sellfern, call
 //                the Etsy API for each one and report the outcome back. Only the Etsy store this
 //                extension detected (defaultStore, set by Auto Detect) is pushed.
 
@@ -13,13 +13,14 @@ import { DEFAULT_API_URL, ETSY_CALLBACK_HOST, ETSY_CALLBACK_PORT, ETSY_CALLBACK_
 
 const ETSY_API_BASE = "https://openapi.etsy.com/v3/application";
 const ETSY_TOKEN_URL = "https://api.etsy.com/v3/public/oauth/token";
-const ALARM_NAME = "etsyTrackingPush";
-// Auto push settings live in chrome.storage.local under this key. Keep the default in sync with
-// ETSY_AUTO_PUSH_DEFAULT in popup/popup.js.
-const AUTO_PUSH_KEY = "etsyAutoPush";
-const DEFAULT_AUTO_PUSH = { enabled: true, mode: "hourly", time: "00:00", hours: 1, startTime: "00:00" };
-// The schedule the current alarm was created from, so a service worker restart keeps it as is.
-const SCHEDULED_KEY = "etsyAutoPushScheduled";
+// [AUTO-DISABLED]
+// const ALARM_NAME = "etsyTrackingPush";
+// // Auto push settings live in chrome.storage.local under this key. Keep the default in sync with
+// // ETSY_AUTO_PUSH_DEFAULT in popup/popup.js.
+// const AUTO_PUSH_KEY = "etsyAutoPush";
+// const DEFAULT_AUTO_PUSH = { enabled: true, mode: "hourly", time: "00:00", hours: 1, startTime: "00:00" };
+// // The schedule the current alarm was created from, so a service worker restart keeps it as is.
+// const SCHEDULED_KEY = "etsyAutoPushScheduled";
 const REFRESH_MARGIN_MS = 5 * 60 * 1000;
 
 let pushRunning = false;
@@ -469,58 +470,59 @@ export async function runTrackingPush({ manual = false, ids = null } = {}) {
 
 // ─── Registration (call once from the service worker's top level) ────────────
 
-function parseTime(value, fallback) {
-  const m = /^(\d{1,2}):(\d{2})$/.exec(String(value || ""));
-  const hh = m ? Number(m[1]) : NaN;
-  const mm = m ? Number(m[2]) : NaN;
-  if (hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59) return { hh, mm };
-  return parseTime(fallback, "00:00");
-}
+// [AUTO-DISABLED] see background.js
+// function parseTime(value, fallback) {
+//   const m = /^(\d{1,2}):(\d{2})$/.exec(String(value || ""));
+//   const hh = m ? Number(m[1]) : NaN;
+//   const mm = m ? Number(m[2]) : NaN;
+//   if (hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59) return { hh, mm };
+//   return parseTime(fallback, "00:00");
+// }
 
-async function getAutoPushSettings() {
-  const stored = (await storageGet(AUTO_PUSH_KEY))[AUTO_PUSH_KEY] || {};
-  const settings = { ...DEFAULT_AUTO_PUSH, ...stored };
-  settings.mode = settings.mode === "daily" ? "daily" : "hourly";
-  const hours = Number(settings.hours);
-  settings.hours = Number.isInteger(hours) && hours >= 1 && hours <= 24 ? hours : DEFAULT_AUTO_PUSH.hours;
-  return settings;
-}
+// async function getAutoPushSettings() {
+//   const stored = (await storageGet(AUTO_PUSH_KEY))[AUTO_PUSH_KEY] || {};
+//   const settings = { ...DEFAULT_AUTO_PUSH, ...stored };
+//   settings.mode = settings.mode === "daily" ? "daily" : "hourly";
+//   const hours = Number(settings.hours);
+//   settings.hours = Number.isInteger(hours) && hours >= 1 && hours <= 24 ? hours : DEFAULT_AUTO_PUSH.hours;
+//   return settings;
+// }
 
-// Same rules as setupSyncAlarm in background.js (Get Orders Auto-Sync).
-function nextRunFor(settings, now = new Date()) {
-  if (settings.mode === "daily") {
-    const { hh, mm } = parseTime(settings.time, DEFAULT_AUTO_PUSH.time);
-    const next = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm, 0, 0);
-    if (next.getTime() <= now.getTime()) next.setDate(next.getDate() + 1);
-    return { when: next.getTime(), periodInMinutes: 1440 };
-  }
-  const { hh, mm } = parseTime(settings.startTime, DEFAULT_AUTO_PUSH.startTime);
-  const stepMs = settings.hours * 60 * 60 * 1000;
-  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm, 0, 0);
-  while (next.getTime() <= now.getTime()) next.setTime(next.getTime() + stepMs);
-  return { when: next.getTime(), periodInMinutes: settings.hours * 60 };
-}
+// // Same rules as setupSyncAlarm in background.js (Get Orders Auto-Sync).
+// function nextRunFor(settings, now = new Date()) {
+//   if (settings.mode === "daily") {
+//     const { hh, mm } = parseTime(settings.time, DEFAULT_AUTO_PUSH.time);
+//     const next = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm, 0, 0);
+//     if (next.getTime() <= now.getTime()) next.setDate(next.getDate() + 1);
+//     return { when: next.getTime(), periodInMinutes: 1440 };
+//   }
+//   const { hh, mm } = parseTime(settings.startTime, DEFAULT_AUTO_PUSH.startTime);
+//   const stepMs = settings.hours * 60 * 60 * 1000;
+//   const next = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm, 0, 0);
+//   while (next.getTime() <= now.getTime()) next.setTime(next.getTime() + stepMs);
+//   return { when: next.getTime(), periodInMinutes: settings.hours * 60 };
+// }
 
-// Creates, reschedules or removes the alarm so it matches the auto push settings. Runs on every
-// service worker start, so without `force` an alarm made from the same schedule is left alone.
-export async function syncTrackingAlarm({ force = false } = {}) {
-  const settings = await getAutoPushSettings();
-  if (!settings.enabled) {
-    await chrome.alarms.clear(ALARM_NAME);
-    await storageSet({ [SCHEDULED_KEY]: null });
-    return;
-  }
-  const signature = settings.mode === "daily"
-    ? `daily@${settings.time}`
-    : `hourly/${settings.hours}@${settings.startTime}`;
-  const existing = await chrome.alarms.get(ALARM_NAME);
-  const scheduled = (await storageGet(SCHEDULED_KEY))[SCHEDULED_KEY];
-  if (!force && existing && scheduled === signature) return;
+// // Creates, reschedules or removes the alarm so it matches the auto push settings. Runs on every
+// // service worker start, so without `force` an alarm made from the same schedule is left alone.
+// export async function syncTrackingAlarm({ force = false } = {}) {
+//   const settings = await getAutoPushSettings();
+//   if (!settings.enabled) {
+//     await chrome.alarms.clear(ALARM_NAME);
+//     await storageSet({ [SCHEDULED_KEY]: null });
+//     return;
+//   }
+//   const signature = settings.mode === "daily"
+//     ? `daily@${settings.time}`
+//     : `hourly/${settings.hours}@${settings.startTime}`;
+//   const existing = await chrome.alarms.get(ALARM_NAME);
+//   const scheduled = (await storageGet(SCHEDULED_KEY))[SCHEDULED_KEY];
+//   if (!force && existing && scheduled === signature) return;
 
-  await chrome.alarms.clear(ALARM_NAME);
-  chrome.alarms.create(ALARM_NAME, nextRunFor(settings));
-  await storageSet({ [SCHEDULED_KEY]: signature });
-}
+//   await chrome.alarms.clear(ALARM_NAME);
+//   chrome.alarms.create(ALARM_NAME, nextRunFor(settings));
+//   await storageSet({ [SCHEDULED_KEY]: signature });
+// }
 
 export function registerEtsyTracking() {
   // Detect the OAuth callback redirect via tabs.onUpdated (no webNavigation permission needed).
@@ -530,17 +532,18 @@ export function registerEtsyTracking() {
     if (url) handleCallbackNavigation(url, tabId);
   });
 
-  chrome.alarms.onAlarm.addListener(async (alarm) => {
-    if (alarm.name !== ALARM_NAME) return;
-    // Guard against an alarm left over from before auto push was turned off.
-    if (!(await getAutoPushSettings()).enabled) {
-      await chrome.alarms.clear(ALARM_NAME);
-      return;
-    }
-    runTrackingPush();
-  });
+  // [AUTO-DISABLED]
+//   chrome.alarms.onAlarm.addListener(async (alarm) => {
+//     if (alarm.name !== ALARM_NAME) return;
+//     // Guard against an alarm left over from before auto push was turned off.
+//     if (!(await getAutoPushSettings()).enabled) {
+//       await chrome.alarms.clear(ALARM_NAME);
+//       return;
+//     }
+//     runTrackingPush();
+//   });
 
-  chrome.runtime.onInstalled.addListener(syncTrackingAlarm);
-  chrome.runtime.onStartup.addListener(syncTrackingAlarm);
-  syncTrackingAlarm();
+//   chrome.runtime.onInstalled.addListener(syncTrackingAlarm);
+//   chrome.runtime.onStartup.addListener(syncTrackingAlarm);
+//   syncTrackingAlarm();
 }

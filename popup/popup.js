@@ -163,201 +163,202 @@ function getShopifyFilters() {
 // by its own storage keys (shopify*) and its own alarm ("autoSyncShopify" in
 // background.js) so the two platforms can run on independent schedules.
 
-function bindShopifyAutoSyncCard() {
-  const toggleAutoSync = getEl("toggle-autosync-shopify");
-  if (!toggleAutoSync) return;
+// [AUTO-DISABLED] see background.js
+// function bindShopifyAutoSyncCard() {
+//   const toggleAutoSync = getEl("toggle-autosync-shopify");
+//   if (!toggleAutoSync) return;
 
-  const btnSaveSync = getEl("btn-save-sync-shopify");
-  const optionsDiv = getEl("autosync-options-shopify");
-  const modeSelect = getEl("sync-mode-shopify");
-  const hoursInput = getEl("sync-hours-shopify");
-  const timeWrap = getEl("sync-time-wrap-shopify");
-  const hoursWrap = getEl("sync-hours-wrap-shopify");
+//   const btnSaveSync = getEl("btn-save-sync-shopify");
+//   const optionsDiv = getEl("autosync-options-shopify");
+//   const modeSelect = getEl("sync-mode-shopify");
+//   const hoursInput = getEl("sync-hours-shopify");
+//   const timeWrap = getEl("sync-time-wrap-shopify");
+//   const hoursWrap = getEl("sync-hours-wrap-shopify");
 
-  const th = getEl("sync-time-h-shopify"), tm = getEl("sync-time-m-shopify");
-  const sh = getEl("sync-start-h-shopify"), sm = getEl("sync-start-m-shopify");
+//   const th = getEl("sync-time-h-shopify"), tm = getEl("sync-time-m-shopify");
+//   const sh = getEl("sync-start-h-shopify"), sm = getEl("sync-start-m-shopify");
 
-  [th, sh].forEach(sel => {
-    sel.innerHTML = "";
-    for (let i = 0; i < 24; i++) {
-      const opt = document.createElement("option");
-      const val = i.toString();
-      opt.value = val;
-      opt.textContent = i.toString().padStart(2, "0");
-      sel.appendChild(opt);
-    }
-  });
+//   [th, sh].forEach(sel => {
+//     sel.innerHTML = "";
+//     for (let i = 0; i < 24; i++) {
+//       const opt = document.createElement("option");
+//       const val = i.toString();
+//       opt.value = val;
+//       opt.textContent = i.toString().padStart(2, "0");
+//       sel.appendChild(opt);
+//     }
+//   });
 
-  [tm, sm].forEach(sel => {
-    sel.innerHTML = "";
-    for (let i = 0; i < 60; i++) {
-      const opt = document.createElement("option");
-      const val = i.toString().padStart(2, "0");
-      opt.value = val;
-      opt.textContent = val;
-      sel.appendChild(opt);
-    }
-  });
+//   [tm, sm].forEach(sel => {
+//     sel.innerHTML = "";
+//     for (let i = 0; i < 60; i++) {
+//       const opt = document.createElement("option");
+//       const val = i.toString().padStart(2, "0");
+//       opt.value = val;
+//       opt.textContent = val;
+//       sel.appendChild(opt);
+//     }
+//   });
 
-  const to24h = (h, m) => `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`;
-  const from24h = (str24) => {
-    if (!str24) return { h: "0", m: "00" };
-    const [hh, mm] = str24.split(":");
-    return { h: parseInt(hh, 10).toString(), m: mm };
-  };
+//   const to24h = (h, m) => `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`;
+//   const from24h = (str24) => {
+//     if (!str24) return { h: "0", m: "00" };
+//     const [hh, mm] = str24.split(":");
+//     return { h: parseInt(hh, 10).toString(), m: mm };
+//   };
 
-  let lastSavedShopifySync = {};
+//   let lastSavedShopifySync = {};
 
-  const displayWrapper = getEl("autosync-display-shopify");
-  const editorWrapper = getEl("autosync-editor-shopify");
+//   const displayWrapper = getEl("autosync-display-shopify");
+//   const editorWrapper = getEl("autosync-editor-shopify");
 
-  const openEditor = () => {
-    if (displayWrapper) displayWrapper.style.display = "none";
-    if (editorWrapper) editorWrapper.style.display = "flex";
-  };
-  const closeEditor = () => {
-    if (editorWrapper) editorWrapper.style.display = "none";
-    if (displayWrapper) displayWrapper.style.display = "flex";
-  };
+//   const openEditor = () => {
+//     if (displayWrapper) displayWrapper.style.display = "none";
+//     if (editorWrapper) editorWrapper.style.display = "flex";
+//   };
+//   const closeEditor = () => {
+//     if (editorWrapper) editorWrapper.style.display = "none";
+//     if (displayWrapper) displayWrapper.style.display = "flex";
+//   };
 
-  const btnEditSync = getEl("btn-edit-sync-shopify");
-  if (btnEditSync) btnEditSync.addEventListener("click", openEditor);
+//   const btnEditSync = getEl("btn-edit-sync-shopify");
+//   if (btnEditSync) btnEditSync.addEventListener("click", openEditor);
 
-  const btnCancelSync = getEl("btn-cancel-sync-shopify");
-  if (btnCancelSync) {
-    btnCancelSync.addEventListener("click", () => {
-      toggleAutoSync.checked = lastSavedShopifySync.autoSyncEnabled === true;
-      modeSelect.value = lastSavedShopifySync.syncMode || "daily";
-      hoursInput.value = lastSavedShopifySync.syncHours || "4";
+//   const btnCancelSync = getEl("btn-cancel-sync-shopify");
+//   if (btnCancelSync) {
+//     btnCancelSync.addEventListener("click", () => {
+//       toggleAutoSync.checked = lastSavedShopifySync.autoSyncEnabled === true;
+//       modeSelect.value = lastSavedShopifySync.syncMode || "daily";
+//       hoursInput.value = lastSavedShopifySync.syncHours || "4";
 
-      const tTime = from24h(lastSavedShopifySync.syncTime || "00:00");
-      th.value = tTime.h; tm.value = tTime.m;
+//       const tTime = from24h(lastSavedShopifySync.syncTime || "00:00");
+//       th.value = tTime.h; tm.value = tTime.m;
 
-      const sTime = from24h(lastSavedShopifySync.syncStartTime || "00:00");
-      sh.value = sTime.h; sm.value = sTime.m;
+//       const sTime = from24h(lastSavedShopifySync.syncStartTime || "00:00");
+//       sh.value = sTime.h; sm.value = sTime.m;
 
-      updateSyncUI();
-      closeEditor();
-    });
-  }
+//       updateSyncUI();
+//       closeEditor();
+//     });
+//   }
 
-  storage.get(["shopifyAutoSyncEnabled", "shopifySyncMode", "shopifySyncTime", "shopifySyncHours", "shopifySyncStartTime"]).then((res) => {
-    toggleAutoSync.checked = res.shopifyAutoSyncEnabled === true;
-    modeSelect.value = res.shopifySyncMode || "daily";
-    hoursInput.value = res.shopifySyncHours || "4";
+//   storage.get(["shopifyAutoSyncEnabled", "shopifySyncMode", "shopifySyncTime", "shopifySyncHours", "shopifySyncStartTime"]).then((res) => {
+//     toggleAutoSync.checked = res.shopifyAutoSyncEnabled === true;
+//     modeSelect.value = res.shopifySyncMode || "daily";
+//     hoursInput.value = res.shopifySyncHours || "4";
 
-    const tTime = from24h(res.shopifySyncTime || "00:00");
-    th.value = tTime.h; tm.value = tTime.m;
+//     const tTime = from24h(res.shopifySyncTime || "00:00");
+//     th.value = tTime.h; tm.value = tTime.m;
 
-    const sTime = from24h(res.shopifySyncStartTime || "00:00");
-    sh.value = sTime.h; sm.value = sTime.m;
+//     const sTime = from24h(res.shopifySyncStartTime || "00:00");
+//     sh.value = sTime.h; sm.value = sTime.m;
 
-    updateLastSaved();
-    updateSyncUI();
-  });
+//     updateLastSaved();
+//     updateSyncUI();
+//   });
 
-  function updateLastSaved() {
-    lastSavedShopifySync = {
-      autoSyncEnabled: toggleAutoSync.checked,
-      syncMode: modeSelect.value,
-      syncTime: to24h(th.value, tm.value),
-      syncHours: hoursInput.value,
-      syncStartTime: to24h(sh.value, sm.value),
-    };
-    checkChanges();
-  }
+//   function updateLastSaved() {
+//     lastSavedShopifySync = {
+//       autoSyncEnabled: toggleAutoSync.checked,
+//       syncMode: modeSelect.value,
+//       syncTime: to24h(th.value, tm.value),
+//       syncHours: hoursInput.value,
+//       syncStartTime: to24h(sh.value, sm.value),
+//     };
+//     checkChanges();
+//   }
 
-  function checkChanges() {
-    const current = {
-      autoSyncEnabled: toggleAutoSync.checked,
-      syncMode: modeSelect.value,
-      syncTime: to24h(th.value, tm.value),
-      syncHours: hoursInput.value,
-      syncStartTime: to24h(sh.value, sm.value),
-    };
-    const hasChanged = JSON.stringify(current) !== JSON.stringify(lastSavedShopifySync);
-    btnSaveSync.disabled = !hasChanged;
-  }
+//   function checkChanges() {
+//     const current = {
+//       autoSyncEnabled: toggleAutoSync.checked,
+//       syncMode: modeSelect.value,
+//       syncTime: to24h(th.value, tm.value),
+//       syncHours: hoursInput.value,
+//       syncStartTime: to24h(sh.value, sm.value),
+//     };
+//     const hasChanged = JSON.stringify(current) !== JSON.stringify(lastSavedShopifySync);
+//     btnSaveSync.disabled = !hasChanged;
+//   }
 
-  function updateSyncUI() {
-    const isEnabled = toggleAutoSync.checked;
-    btnSaveSync.style.display = "block";
-    if (optionsDiv) optionsDiv.style.display = isEnabled ? "block" : "none";
+//   function updateSyncUI() {
+//     const isEnabled = toggleAutoSync.checked;
+//     btnSaveSync.style.display = "block";
+//     if (optionsDiv) optionsDiv.style.display = isEnabled ? "block" : "none";
 
-    const card = getEl("sync-card-shopify");
-    if (card) {
-      if (isEnabled) card.classList.add("active");
-      else card.classList.remove("active");
-    }
+//     const card = getEl("sync-card-shopify");
+//     if (card) {
+//       if (isEnabled) card.classList.add("active");
+//       else card.classList.remove("active");
+//     }
 
-    if (modeSelect.value === "daily") {
-      timeWrap.style.display = "flex";
-      hoursWrap.style.display = "none";
-    } else {
-      timeWrap.style.display = "none";
-      hoursWrap.style.display = "flex";
-    }
+//     if (modeSelect.value === "daily") {
+//       timeWrap.style.display = "flex";
+//       hoursWrap.style.display = "none";
+//     } else {
+//       timeWrap.style.display = "none";
+//       hoursWrap.style.display = "flex";
+//     }
 
-    renderSyncDisplay(
-      "-shopify",
-      isEnabled,
-      modeSelect.value === "daily"
-        ? `Daily at ${to24h(th.value, tm.value)}`
-        : `Every ${hoursInput.value}h from ${to24h(sh.value, sm.value)}`,
-    );
+//     renderSyncDisplay(
+//       "-shopify",
+//       isEnabled,
+//       modeSelect.value === "daily"
+//         ? `Daily at ${to24h(th.value, tm.value)}`
+//         : `Every ${hoursInput.value}h from ${to24h(sh.value, sm.value)}`,
+//     );
 
-    checkChanges();
-  }
+//     checkChanges();
+//   }
 
-  function saveSyncConfig() {
-    const current = {
-      autoSyncEnabled: toggleAutoSync.checked,
-      syncMode: modeSelect.value,
-      syncTime: to24h(th.value, tm.value),
-      syncHours: hoursInput.value,
-      syncStartTime: to24h(sh.value, sm.value),
-    };
+//   function saveSyncConfig() {
+//     const current = {
+//       autoSyncEnabled: toggleAutoSync.checked,
+//       syncMode: modeSelect.value,
+//       syncTime: to24h(th.value, tm.value),
+//       syncHours: hoursInput.value,
+//       syncStartTime: to24h(sh.value, sm.value),
+//     };
 
-    return storage.set({
-      shopifyAutoSyncEnabled: current.autoSyncEnabled,
-      shopifySyncMode: current.syncMode,
-      shopifySyncTime: current.syncTime,
-      shopifySyncHours: parseInt(current.syncHours, 10) || 4,
-      shopifySyncStartTime: current.syncStartTime,
-    }).then(() => {
-      lastSavedShopifySync = { ...current };
-      chrome.runtime.sendMessage({ type: "UPDATE_ALARM" }).catch(() => {});
-    });
-  }
+//     return storage.set({
+//       shopifyAutoSyncEnabled: current.autoSyncEnabled,
+//       shopifySyncMode: current.syncMode,
+//       shopifySyncTime: current.syncTime,
+//       shopifySyncHours: parseInt(current.syncHours, 10) || 4,
+//       shopifySyncStartTime: current.syncStartTime,
+//     }).then(() => {
+//       lastSavedShopifySync = { ...current };
+//       chrome.runtime.sendMessage({ type: "UPDATE_ALARM" }).catch(() => {});
+//     });
+//   }
 
-  [toggleAutoSync, modeSelect, hoursInput, th, tm, sh, sm].forEach(el => {
-    el.addEventListener("change", () => {
-      updateSyncUI();
-      checkChanges();
+//   [toggleAutoSync, modeSelect, hoursInput, th, tm, sh, sm].forEach(el => {
+//     el.addEventListener("change", () => {
+//       updateSyncUI();
+//       checkChanges();
 
-      if (el === toggleAutoSync) {
-        storage.set({ shopifyAutoSyncEnabled: toggleAutoSync.checked }).then(() => {
-          chrome.runtime.sendMessage({ type: "UPDATE_ALARM" }).catch(() => {});
-        });
-      }
-    });
-  });
+//       if (el === toggleAutoSync) {
+//         storage.set({ shopifyAutoSyncEnabled: toggleAutoSync.checked }).then(() => {
+//           chrome.runtime.sendMessage({ type: "UPDATE_ALARM" }).catch(() => {});
+//         });
+//       }
+//     });
+//   });
 
-  hoursInput.addEventListener("input", checkChanges);
+//   hoursInput.addEventListener("input", checkChanges);
 
-  btnSaveSync.addEventListener("click", () => {
-    btnSaveSync.disabled = true;
-    btnSaveSync.textContent = "Saving...";
-    saveSyncConfig().then(() => {
-      setTimeout(() => {
-        btnSaveSync.innerHTML = "<span>💾</span> Save Settings";
-        checkChanges();
-        closeEditor();
-      }, 800);
-      setStatus("success", "✅", "Shopify Auto-Sync configuration saved successfully.", true);
-    });
-  });
-}
+//   btnSaveSync.addEventListener("click", () => {
+//     btnSaveSync.disabled = true;
+//     btnSaveSync.textContent = "Saving...";
+//     saveSyncConfig().then(() => {
+//       setTimeout(() => {
+//         btnSaveSync.innerHTML = "<span>💾</span> Save Settings";
+//         checkChanges();
+//         closeEditor();
+//       }, 800);
+//       setStatus("success", "✅", "Shopify Auto-Sync configuration saved successfully.", true);
+//     });
+//   });
+// }
 
 // ─── Init ─────────────────────────────────────────────────────────────────────
 
@@ -1277,216 +1278,217 @@ function bindMainEvents() {
   getEl("select-all-orders").addEventListener("change", onSelectAllChange);
   getEl("preview-body").addEventListener("change", onOrderCheckChange);
 
-  // Persist auto-sync setting
-  const toggleAutoSync = getEl("toggle-autosync");
-  const btnSaveSync = getEl("btn-save-sync");
-  const optionsDiv = getEl("autosync-options");
-  const modeSelect = getEl("sync-mode");
-  const hoursInput = getEl("sync-hours");
-  const timeWrap = getEl("sync-time-wrap");
-  const hoursWrap = getEl("sync-hours-wrap");
+  // [AUTO-DISABLED] see background.js
+//   // Persist auto-sync setting
+//   const toggleAutoSync = getEl("toggle-autosync");
+//   const btnSaveSync = getEl("btn-save-sync");
+//   const optionsDiv = getEl("autosync-options");
+//   const modeSelect = getEl("sync-mode");
+//   const hoursInput = getEl("sync-hours");
+//   const timeWrap = getEl("sync-time-wrap");
+//   const hoursWrap = getEl("sync-hours-wrap");
 
-  // Time selections
-  const th = getEl("sync-time-h"), tm = getEl("sync-time-m");
-  const sh = getEl("sync-start-h"), sm = getEl("sync-start-m");
+//   // Time selections
+//   const th = getEl("sync-time-h"), tm = getEl("sync-time-m");
+//   const sh = getEl("sync-start-h"), sm = getEl("sync-start-m");
 
-  // Populate hour selects 00-23
-  [th, sh].forEach(sel => {
-    sel.innerHTML = "";
-    for (let i = 0; i < 24; i++) {
-      const opt = document.createElement("option");
-      const val = i.toString();
-      opt.value = val;
-      opt.textContent = i.toString().padStart(2, "0");
-      sel.appendChild(opt);
-    }
-  });
+//   // Populate hour selects 00-23
+//   [th, sh].forEach(sel => {
+//     sel.innerHTML = "";
+//     for (let i = 0; i < 24; i++) {
+//       const opt = document.createElement("option");
+//       const val = i.toString();
+//       opt.value = val;
+//       opt.textContent = i.toString().padStart(2, "0");
+//       sel.appendChild(opt);
+//     }
+//   });
 
-  // Populate minute selects 00-59
-  [tm, sm].forEach(sel => {
-    sel.innerHTML = "";
-    for (let i = 0; i < 60; i++) {
-      const opt = document.createElement("option");
-      const val = i.toString().padStart(2, "0");
-      opt.value = val;
-      opt.textContent = val;
-      sel.appendChild(opt);
-    }
-  });
+//   // Populate minute selects 00-59
+//   [tm, sm].forEach(sel => {
+//     sel.innerHTML = "";
+//     for (let i = 0; i < 60; i++) {
+//       const opt = document.createElement("option");
+//       const val = i.toString().padStart(2, "0");
+//       opt.value = val;
+//       opt.textContent = val;
+//       sel.appendChild(opt);
+//     }
+//   });
 
-  const to24h = (h, m) => {
-    return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`;
-  };
+//   const to24h = (h, m) => {
+//     return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`;
+//   };
 
-  const from24h = (str24) => {
-    if (!str24) return { h: "0", m: "00" };
-    const [hh, mm] = str24.split(":");
-    return { h: parseInt(hh, 10).toString(), m: mm };
-  };
+//   const from24h = (str24) => {
+//     if (!str24) return { h: "0", m: "00" };
+//     const [hh, mm] = str24.split(":");
+//     return { h: parseInt(hh, 10).toString(), m: mm };
+//   };
 
-  if (toggleAutoSync) {
-    const displayWrapper = getEl("autosync-display");
-    const editorWrapper = getEl("autosync-editor");
+//   if (toggleAutoSync) {
+//     const displayWrapper = getEl("autosync-display");
+//     const editorWrapper = getEl("autosync-editor");
 
-    const openEditor = () => {
-      if (displayWrapper) displayWrapper.style.display = "none";
-      if (editorWrapper) editorWrapper.style.display = "flex";
-    };
+//     const openEditor = () => {
+//       if (displayWrapper) displayWrapper.style.display = "none";
+//       if (editorWrapper) editorWrapper.style.display = "flex";
+//     };
 
-    const closeEditor = () => {
-      if (editorWrapper) editorWrapper.style.display = "none";
-      if (displayWrapper) displayWrapper.style.display = "flex";
-    };
+//     const closeEditor = () => {
+//       if (editorWrapper) editorWrapper.style.display = "none";
+//       if (displayWrapper) displayWrapper.style.display = "flex";
+//     };
 
-    const btnEditSync = getEl("btn-edit-sync");
-    if (btnEditSync) btnEditSync.addEventListener("click", openEditor);
+//     const btnEditSync = getEl("btn-edit-sync");
+//     if (btnEditSync) btnEditSync.addEventListener("click", openEditor);
 
-    const btnCancelSync = getEl("btn-cancel-sync");
-    if (btnCancelSync) {
-      btnCancelSync.addEventListener("click", () => {
-        if (!lastSavedSettings) { closeEditor(); return; }
-        toggleAutoSync.checked = lastSavedSettings.autoSyncEnabled === true;
-        modeSelect.value = lastSavedSettings.syncMode || "daily";
-        hoursInput.value = lastSavedSettings.syncHours || "4";
+//     const btnCancelSync = getEl("btn-cancel-sync");
+//     if (btnCancelSync) {
+//       btnCancelSync.addEventListener("click", () => {
+//         if (!lastSavedSettings) { closeEditor(); return; }
+//         toggleAutoSync.checked = lastSavedSettings.autoSyncEnabled === true;
+//         modeSelect.value = lastSavedSettings.syncMode || "daily";
+//         hoursInput.value = lastSavedSettings.syncHours || "4";
         
-        const tTime = from24h(lastSavedSettings.syncTime || "00:00");
-        th.value = tTime.h; tm.value = tTime.m;
+//         const tTime = from24h(lastSavedSettings.syncTime || "00:00");
+//         th.value = tTime.h; tm.value = tTime.m;
         
-        const sTime = from24h(lastSavedSettings.syncStartTime || "00:00");
-        sh.value = sTime.h; sm.value = sTime.m;
+//         const sTime = from24h(lastSavedSettings.syncStartTime || "00:00");
+//         sh.value = sTime.h; sm.value = sTime.m;
         
-        updateSyncUI();
-        closeEditor();
-      });
-    }
+//         updateSyncUI();
+//         closeEditor();
+//       });
+//     }
 
-    storage.get(["autoSyncEnabled", "syncMode", "syncTime", "syncHours", "syncStartTime"]).then((res) => {
-      toggleAutoSync.checked = res.autoSyncEnabled === true;
-      modeSelect.value = res.syncMode || "daily";
-      hoursInput.value = res.syncHours || "4";
+//     storage.get(["autoSyncEnabled", "syncMode", "syncTime", "syncHours", "syncStartTime"]).then((res) => {
+//       toggleAutoSync.checked = res.autoSyncEnabled === true;
+//       modeSelect.value = res.syncMode || "daily";
+//       hoursInput.value = res.syncHours || "4";
 
-      const tTime = from24h(res.syncTime || "00:00");
-      th.value = tTime.h; tm.value = tTime.m;
+//       const tTime = from24h(res.syncTime || "00:00");
+//       th.value = tTime.h; tm.value = tTime.m;
 
-      const sTime = from24h(res.syncStartTime || "00:00");
-      sh.value = sTime.h; sm.value = sTime.m;
+//       const sTime = from24h(res.syncStartTime || "00:00");
+//       sh.value = sTime.h; sm.value = sTime.m;
 
-      updateLastSaved();
-      updateSyncUI();
-    });
+//       updateLastSaved();
+//       updateSyncUI();
+//     });
 
-    function updateLastSaved() {
-      lastSavedSettings = {
-        shopId: getEl("input-shopid").value.trim(),
-        defaultStore: getEl("input-store").value.trim(),
-        autoSyncEnabled: toggleAutoSync.checked,
-        syncMode: modeSelect.value,
-        syncTime: to24h(th.value, tm.value),
-        syncHours: hoursInput.value,
-        syncStartTime: to24h(sh.value, sm.value)
-      };
-      checkChanges();
-    }
+//     function updateLastSaved() {
+//       lastSavedSettings = {
+//         shopId: getEl("input-shopid").value.trim(),
+//         defaultStore: getEl("input-store").value.trim(),
+//         autoSyncEnabled: toggleAutoSync.checked,
+//         syncMode: modeSelect.value,
+//         syncTime: to24h(th.value, tm.value),
+//         syncHours: hoursInput.value,
+//         syncStartTime: to24h(sh.value, sm.value)
+//       };
+//       checkChanges();
+//     }
 
-    function checkChanges() {
-      const current = {
-        shopId: getEl("input-shopid").value.trim(),
-        defaultStore: getEl("input-store").value.trim(),
-        autoSyncEnabled: toggleAutoSync.checked,
-        syncMode: modeSelect.value,
-        syncTime: to24h(th.value, tm.value),
-        syncHours: hoursInput.value,
-        syncStartTime: to24h(sh.value, sm.value)
-      };
+//     function checkChanges() {
+//       const current = {
+//         shopId: getEl("input-shopid").value.trim(),
+//         defaultStore: getEl("input-store").value.trim(),
+//         autoSyncEnabled: toggleAutoSync.checked,
+//         syncMode: modeSelect.value,
+//         syncTime: to24h(th.value, tm.value),
+//         syncHours: hoursInput.value,
+//         syncStartTime: to24h(sh.value, sm.value)
+//       };
       
-      const hasChanged = JSON.stringify(current) !== JSON.stringify(lastSavedSettings);
-      btnSaveSync.disabled = !hasChanged;
-    }
+//       const hasChanged = JSON.stringify(current) !== JSON.stringify(lastSavedSettings);
+//       btnSaveSync.disabled = !hasChanged;
+//     }
 
-    function updateSyncUI() {
-      const isEnabled = toggleAutoSync.checked;
-      btnSaveSync.style.display = "block";
-      if (optionsDiv) optionsDiv.style.display = isEnabled ? "block" : "none";
+//     function updateSyncUI() {
+//       const isEnabled = toggleAutoSync.checked;
+//       btnSaveSync.style.display = "block";
+//       if (optionsDiv) optionsDiv.style.display = isEnabled ? "block" : "none";
       
-      const card = getEl("sync-card");
-      if (card) {
-        if (isEnabled) card.classList.add("active");
-        else card.classList.remove("active");
-      }
+//       const card = getEl("sync-card");
+//       if (card) {
+//         if (isEnabled) card.classList.add("active");
+//         else card.classList.remove("active");
+//       }
       
-      if (modeSelect.value === "daily") {
-        timeWrap.style.display = "flex";
-        hoursWrap.style.display = "none";
-      } else {
-        timeWrap.style.display = "none";
-        hoursWrap.style.display = "flex";
-      }
+//       if (modeSelect.value === "daily") {
+//         timeWrap.style.display = "flex";
+//         hoursWrap.style.display = "none";
+//       } else {
+//         timeWrap.style.display = "none";
+//         hoursWrap.style.display = "flex";
+//       }
 
-      renderSyncDisplay(
-        "",
-        isEnabled,
-        modeSelect.value === "daily"
-          ? `Daily at ${to24h(th.value, tm.value)}`
-          : `Every ${hoursInput.value}h from ${to24h(sh.value, sm.value)}`,
-      );
+//       renderSyncDisplay(
+//         "",
+//         isEnabled,
+//         modeSelect.value === "daily"
+//           ? `Daily at ${to24h(th.value, tm.value)}`
+//           : `Every ${hoursInput.value}h from ${to24h(sh.value, sm.value)}`,
+//       );
 
-      checkChanges();
-    }
+//       checkChanges();
+//     }
 
-    function saveSyncConfig() {
-      const current = {
-        shopId: getEl("input-shopid").value.trim(),
-        defaultStore: getEl("input-store").value.trim(),
-        autoSyncEnabled: toggleAutoSync.checked,
-        syncMode: modeSelect.value,
-        syncTime: to24h(th.value, tm.value),
-        syncHours: hoursInput.value, // Keep as string for comparison
-        syncStartTime: to24h(sh.value, sm.value)
-      };
+//     function saveSyncConfig() {
+//       const current = {
+//         shopId: getEl("input-shopid").value.trim(),
+//         defaultStore: getEl("input-store").value.trim(),
+//         autoSyncEnabled: toggleAutoSync.checked,
+//         syncMode: modeSelect.value,
+//         syncTime: to24h(th.value, tm.value),
+//         syncHours: hoursInput.value, // Keep as string for comparison
+//         syncStartTime: to24h(sh.value, sm.value)
+//       };
       
-      const p = storage.set({
-        ...current,
-        syncHours: parseInt(current.syncHours, 10) || 4 // Save as number for backend logic
-      }).then(() => {
-        lastSavedSettings = { ...current };
-        chrome.runtime.sendMessage({ type: "UPDATE_ALARM" }).catch(() => {});
-      });
-      return p;
-    }
+//       const p = storage.set({
+//         ...current,
+//         syncHours: parseInt(current.syncHours, 10) || 4 // Save as number for backend logic
+//       }).then(() => {
+//         lastSavedSettings = { ...current };
+//         chrome.runtime.sendMessage({ type: "UPDATE_ALARM" }).catch(() => {});
+//       });
+//       return p;
+//     }
 
-    [toggleAutoSync, modeSelect, hoursInput, th, tm, sh, sm].forEach(el => {
-      el.addEventListener("change", () => {
-        updateSyncUI();
-        checkChanges();
+//     [toggleAutoSync, modeSelect, hoursInput, th, tm, sh, sm].forEach(el => {
+//       el.addEventListener("change", () => {
+//         updateSyncUI();
+//         checkChanges();
         
-        // Immediate save for the toggle itself to ensure persistence even if Save button is hidden
-        if (el === toggleAutoSync) {
-          storage.set({ autoSyncEnabled: toggleAutoSync.checked }).then(() => {
-            chrome.runtime.sendMessage({ type: "UPDATE_ALARM" }).catch(() => {});
-          });
-        }
-      });
-    });
+//         // Immediate save for the toggle itself to ensure persistence even if Save button is hidden
+//         if (el === toggleAutoSync) {
+//           storage.set({ autoSyncEnabled: toggleAutoSync.checked }).then(() => {
+//             chrome.runtime.sendMessage({ type: "UPDATE_ALARM" }).catch(() => {});
+//           });
+//         }
+//       });
+//     });
     
-    [getEl("input-shopid"), getEl("input-store"), hoursInput].forEach(el => {
-      el.addEventListener("input", checkChanges);
-    });
+//     [getEl("input-shopid"), getEl("input-store"), hoursInput].forEach(el => {
+//       el.addEventListener("input", checkChanges);
+//     });
     
-    btnSaveSync.addEventListener("click", () => {
-      btnSaveSync.disabled = true;
-      btnSaveSync.textContent = "Saving...";
-      saveSyncConfig().then(() => {
-        setTimeout(() => { 
-          btnSaveSync.innerHTML = "<span>💾</span> Save Settings"; 
-          checkChanges(); // Re-check after text change to ensure button goes back to disabled
-          closeEditor();
-        }, 800);
-        setStatus("success", "✅", "Auto-Sync configuration saved successfully.", true);
-      });
-    });
-  }
+//     btnSaveSync.addEventListener("click", () => {
+//       btnSaveSync.disabled = true;
+//       btnSaveSync.textContent = "Saving...";
+//       saveSyncConfig().then(() => {
+//         setTimeout(() => { 
+//           btnSaveSync.innerHTML = "<span>💾</span> Save Settings"; 
+//           checkChanges(); // Re-check after text change to ensure button goes back to disabled
+//           closeEditor();
+//         }, 800);
+//         setStatus("success", "✅", "Auto-Sync configuration saved successfully.", true);
+//       });
+//     });
+//   }
 
-  bindShopifyAutoSyncCard();
+//   bindShopifyAutoSyncCard();
 
   // Platform tabs
   document.querySelectorAll("#tab-orders .platform-tab").forEach((tab) => {
@@ -1734,21 +1736,22 @@ async function onScrapeShopify() {
   }
 }
 
-// Renders the read-only Auto-Sync summary row (toggle + ON/OFF + schedule).
-function renderSyncDisplay(sfx, enabled, scheduleText) {
-  const toggle = getEl(`toggle-autosync-display${sfx}`);
-  if (toggle) toggle.checked = enabled;
-  const state = getEl(`autosync-state${sfx}`);
-  if (state) {
-    state.textContent = enabled ? "ON" : "OFF";
-    state.classList.toggle("on", enabled);
-  }
-  const schedule = getEl(`autosync-schedule${sfx}`);
-  if (schedule) {
-    schedule.querySelector("span").textContent = enabled ? scheduleText : "Not scheduled";
-    schedule.classList.toggle("muted", !enabled);
-  }
-}
+// [AUTO-DISABLED] see background.js
+// // Renders the read-only Auto-Sync summary row (toggle + ON/OFF + schedule).
+// function renderSyncDisplay(sfx, enabled, scheduleText) {
+//   const toggle = getEl(`toggle-autosync-display${sfx}`);
+//   if (toggle) toggle.checked = enabled;
+//   const state = getEl(`autosync-state${sfx}`);
+//   if (state) {
+//     state.textContent = enabled ? "ON" : "OFF";
+//     state.classList.toggle("on", enabled);
+//   }
+//   const schedule = getEl(`autosync-schedule${sfx}`);
+//   if (schedule) {
+//     schedule.querySelector("span").textContent = enabled ? scheduleText : "Not scheduled";
+//     schedule.classList.toggle("muted", !enabled);
+//   }
+// }
 
 // ─── Push ─────────────────────────────────────────────────────────────────────
 
@@ -2199,18 +2202,19 @@ function bindMainTabs() {
 
 // ─── Etsy tracking push (see etsy-tracking.js) ──────────────────────────────
 
-// Mirrors DEFAULT_AUTO_PUSH in etsy-tracking.js.
-const ETSY_AUTO_PUSH_DEFAULT = { enabled: true, mode: "hourly", time: "00:00", hours: 1, startTime: "00:00" };
-const ETSY_TRACKING_ALARM = "etsyTrackingPush";
+// [AUTO-DISABLED] see background.js
+// // Mirrors DEFAULT_AUTO_PUSH in etsy-tracking.js.
+// const ETSY_AUTO_PUSH_DEFAULT = { enabled: true, mode: "hourly", time: "00:00", hours: 1, startTime: "00:00" };
+// const ETSY_TRACKING_ALARM = "etsyTrackingPush";
 
-async function getEtsyAutoPush() {
-  const { etsyAutoPush } = await storage.get(["etsyAutoPush"]);
-  return { ...ETSY_AUTO_PUSH_DEFAULT, ...(etsyAutoPush || {}) };
-}
+// async function getEtsyAutoPush() {
+//   const { etsyAutoPush } = await storage.get(["etsyAutoPush"]);
+//   return { ...ETSY_AUTO_PUSH_DEFAULT, ...(etsyAutoPush || {}) };
+// }
 
-function describeEtsyAutoPushSchedule(s) {
-  return s.mode === "daily" ? `Daily at ${s.time}` : `Every ${s.hours}h from ${s.startTime}`;
-}
+// function describeEtsyAutoPushSchedule(s) {
+//   return s.mode === "daily" ? `Daily at ${s.time}` : `Every ${s.hours}h from ${s.startTime}`;
+// }
 
 function describeEtsyTrackingStatus(status) {
   if (!status) return { text: "Not run yet", kind: "" };
@@ -2235,145 +2239,146 @@ function renderEtsyLastRun(status) {
   if (kind) box.classList.add(kind);
 }
 
-// Display mode of the Auto push card plus the next scheduled run.
-async function renderEtsyAutoPush() {
-  const settings = await getEtsyAutoPush();
-  renderSyncDisplay("-tracking", settings.enabled, describeEtsyAutoPushSchedule(settings));
+// [AUTO-DISABLED] see background.js
+// // Display mode of the Auto push card plus the next scheduled run.
+// async function renderEtsyAutoPush() {
+//   const settings = await getEtsyAutoPush();
+//   renderSyncDisplay("-tracking", settings.enabled, describeEtsyAutoPushSchedule(settings));
 
-  const next = getEl("trk-next-run");
-  if (!settings.enabled) {
-    next.textContent = "Off. Tracking is only sent when you click Push now.";
-    return;
-  }
-  const alarm = await chrome.alarms.get(ETSY_TRACKING_ALARM);
-  next.textContent = alarm
-    ? `Next auto push: ${new Date(alarm.scheduledTime).toLocaleString()}`
-    : "Next auto push: scheduling…";
-}
+//   const next = getEl("trk-next-run");
+//   if (!settings.enabled) {
+//     next.textContent = "Off. Tracking is only sent when you click Push now.";
+//     return;
+//   }
+//   const alarm = await chrome.alarms.get(ETSY_TRACKING_ALARM);
+//   next.textContent = alarm
+//     ? `Next auto push: ${new Date(alarm.scheduledTime).toLocaleString()}`
+//     : "Next auto push: scheduling…";
+// }
 
-// Editor of the Auto push card, built like the Get Orders Auto-Sync card.
-function bindEtsyAutoPushCard() {
-  const toggle = getEl("toggle-autosync-tracking");
-  const optionsDiv = getEl("autosync-options-tracking");
-  const modeSelect = getEl("sync-mode-tracking");
-  const hoursInput = getEl("sync-hours-tracking");
-  const timeWrap = getEl("sync-time-wrap-tracking");
-  const hoursWrap = getEl("sync-hours-wrap-tracking");
-  const th = getEl("sync-time-h-tracking"), tm = getEl("sync-time-m-tracking");
-  const sh = getEl("sync-start-h-tracking"), sm = getEl("sync-start-m-tracking");
-  const btnSave = getEl("btn-save-sync-tracking");
-  const displayWrapper = getEl("autosync-display-tracking");
-  const editorWrapper = getEl("autosync-editor-tracking");
+// // Editor of the Auto push card, built like the Get Orders Auto-Sync card.
+// function bindEtsyAutoPushCard() {
+//   const toggle = getEl("toggle-autosync-tracking");
+//   const optionsDiv = getEl("autosync-options-tracking");
+//   const modeSelect = getEl("sync-mode-tracking");
+//   const hoursInput = getEl("sync-hours-tracking");
+//   const timeWrap = getEl("sync-time-wrap-tracking");
+//   const hoursWrap = getEl("sync-hours-wrap-tracking");
+//   const th = getEl("sync-time-h-tracking"), tm = getEl("sync-time-m-tracking");
+//   const sh = getEl("sync-start-h-tracking"), sm = getEl("sync-start-m-tracking");
+//   const btnSave = getEl("btn-save-sync-tracking");
+//   const displayWrapper = getEl("autosync-display-tracking");
+//   const editorWrapper = getEl("autosync-editor-tracking");
 
-  [th, sh].forEach((sel) => {
-    sel.innerHTML = "";
-    for (let i = 0; i < 24; i++) sel.add(new Option(String(i).padStart(2, "0"), String(i)));
-  });
-  [tm, sm].forEach((sel) => {
-    sel.innerHTML = "";
-    for (let i = 0; i < 60; i++) {
-      const v = String(i).padStart(2, "0");
-      sel.add(new Option(v, v));
-    }
-  });
+//   [th, sh].forEach((sel) => {
+//     sel.innerHTML = "";
+//     for (let i = 0; i < 24; i++) sel.add(new Option(String(i).padStart(2, "0"), String(i)));
+//   });
+//   [tm, sm].forEach((sel) => {
+//     sel.innerHTML = "";
+//     for (let i = 0; i < 60; i++) {
+//       const v = String(i).padStart(2, "0");
+//       sel.add(new Option(v, v));
+//     }
+//   });
 
-  const to24h = (h, m) => `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
-  const from24h = (str) => {
-    const [hh, mm] = String(str || "00:00").split(":");
-    return { h: String(parseInt(hh, 10) || 0), m: (mm || "00").padStart(2, "0") };
-  };
-  const clampHours = (v) => Math.min(24, Math.max(1, parseInt(v, 10) || 1));
+//   const to24h = (h, m) => `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+//   const from24h = (str) => {
+//     const [hh, mm] = String(str || "00:00").split(":");
+//     return { h: String(parseInt(hh, 10) || 0), m: (mm || "00").padStart(2, "0") };
+//   };
+//   const clampHours = (v) => Math.min(24, Math.max(1, parseInt(v, 10) || 1));
 
-  let saved = null;
+//   let saved = null;
 
-  const readForm = () => ({
-    enabled: toggle.checked,
-    mode: modeSelect.value,
-    time: to24h(th.value, tm.value),
-    hours: clampHours(hoursInput.value),
-    startTime: to24h(sh.value, sm.value),
-  });
+//   const readForm = () => ({
+//     enabled: toggle.checked,
+//     mode: modeSelect.value,
+//     time: to24h(th.value, tm.value),
+//     hours: clampHours(hoursInput.value),
+//     startTime: to24h(sh.value, sm.value),
+//   });
 
-  const fillForm = (s) => {
-    toggle.checked = s.enabled;
-    modeSelect.value = s.mode === "daily" ? "daily" : "hourly";
-    hoursInput.value = String(s.hours);
-    const t = from24h(s.time); th.value = t.h; tm.value = t.m;
-    const st = from24h(s.startTime); sh.value = st.h; sm.value = st.m;
-    updateUI();
-  };
+//   const fillForm = (s) => {
+//     toggle.checked = s.enabled;
+//     modeSelect.value = s.mode === "daily" ? "daily" : "hourly";
+//     hoursInput.value = String(s.hours);
+//     const t = from24h(s.time); th.value = t.h; tm.value = t.m;
+//     const st = from24h(s.startTime); sh.value = st.h; sm.value = st.m;
+//     updateUI();
+//   };
 
-  const checkChanges = () => {
-    btnSave.disabled = !saved || JSON.stringify(readForm()) === JSON.stringify(saved);
-  };
+//   const checkChanges = () => {
+//     btnSave.disabled = !saved || JSON.stringify(readForm()) === JSON.stringify(saved);
+//   };
 
-  function updateUI() {
-    optionsDiv.style.display = toggle.checked ? "block" : "none";
-    const daily = modeSelect.value === "daily";
-    timeWrap.style.display = daily ? "flex" : "none";
-    hoursWrap.style.display = daily ? "none" : "flex";
-    checkChanges();
-  }
+//   function updateUI() {
+//     optionsDiv.style.display = toggle.checked ? "block" : "none";
+//     const daily = modeSelect.value === "daily";
+//     timeWrap.style.display = daily ? "flex" : "none";
+//     hoursWrap.style.display = daily ? "none" : "flex";
+//     checkChanges();
+//   }
 
-  const openEditor = () => {
-    displayWrapper.style.display = "none";
-    editorWrapper.style.display = "flex";
-  };
-  const closeEditor = () => {
-    editorWrapper.style.display = "none";
-    displayWrapper.style.display = "flex";
-  };
-  const isEditing = () => editorWrapper.style.display !== "none";
+//   const openEditor = () => {
+//     displayWrapper.style.display = "none";
+//     editorWrapper.style.display = "flex";
+//   };
+//   const closeEditor = () => {
+//     editorWrapper.style.display = "none";
+//     displayWrapper.style.display = "flex";
+//   };
+//   const isEditing = () => editorWrapper.style.display !== "none";
 
-  async function persist(settings) {
-    await storage.set({ etsyAutoPush: settings });
-    saved = { ...settings };
-    await chrome.runtime.sendMessage({ type: "UPDATE_ETSY_TRACKING_ALARM" }).catch(() => {});
-    await renderEtsyAutoPush();
-    checkChanges();
-  }
+//   async function persist(settings) {
+//     await storage.set({ etsyAutoPush: settings });
+//     saved = { ...settings };
+//     await chrome.runtime.sendMessage({ type: "UPDATE_ETSY_TRACKING_ALARM" }).catch(() => {});
+//     await renderEtsyAutoPush();
+//     checkChanges();
+//   }
 
-  getEl("btn-edit-sync-tracking").addEventListener("click", openEditor);
-  getEl("btn-cancel-sync-tracking").addEventListener("click", () => {
-    if (saved) fillForm(saved);
-    closeEditor();
-  });
+//   getEl("btn-edit-sync-tracking").addEventListener("click", openEditor);
+//   getEl("btn-cancel-sync-tracking").addEventListener("click", () => {
+//     if (saved) fillForm(saved);
+//     closeEditor();
+//   });
 
-  [toggle, modeSelect, hoursInput, th, tm, sh, sm].forEach((el) => {
-    el.addEventListener("change", () => {
-      updateUI();
-      // Like Auto-Sync: the on/off switch is saved at once, the schedule waits for Save.
-      if (el === toggle && saved) persist({ ...saved, enabled: toggle.checked });
-    });
-  });
-  hoursInput.addEventListener("input", checkChanges);
+//   [toggle, modeSelect, hoursInput, th, tm, sh, sm].forEach((el) => {
+//     el.addEventListener("change", () => {
+//       updateUI();
+//       // Like Auto-Sync: the on/off switch is saved at once, the schedule waits for Save.
+//       if (el === toggle && saved) persist({ ...saved, enabled: toggle.checked });
+//     });
+//   });
+//   hoursInput.addEventListener("input", checkChanges);
 
-  btnSave.addEventListener("click", async () => {
-    btnSave.disabled = true;
-    btnSave.textContent = "Saving...";
-    const settings = readForm();
-    hoursInput.value = String(settings.hours);
-    await persist(settings);
-    btnSave.innerHTML = "<span>💾</span> Save Settings";
-    checkChanges();
-    closeEditor();
-  });
+//   btnSave.addEventListener("click", async () => {
+//     btnSave.disabled = true;
+//     btnSave.textContent = "Saving...";
+//     const settings = readForm();
+//     hoursInput.value = String(settings.hours);
+//     await persist(settings);
+//     btnSave.innerHTML = "<span>💾</span> Save Settings";
+//     checkChanges();
+//     closeEditor();
+//   });
 
-  getEtsyAutoPush().then((s) => {
-    saved = { ...s };
-    fillForm(s);
-    renderEtsyAutoPush();
-  });
+//   getEtsyAutoPush().then((s) => {
+//     saved = { ...s };
+//     fillForm(s);
+//     renderEtsyAutoPush();
+//   });
 
-  // Settings changed elsewhere (another popup window): refresh unless the user is editing.
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== "local" || !changes.etsyAutoPush) return;
-    const next = { ...ETSY_AUTO_PUSH_DEFAULT, ...(changes.etsyAutoPush.newValue || {}) };
-    saved = next;
-    if (!isEditing()) fillForm(next);
-    renderEtsyAutoPush();
-  });
-}
+//   // Settings changed elsewhere (another popup window): refresh unless the user is editing.
+//   chrome.storage.onChanged.addListener((changes, area) => {
+//     if (area !== "local" || !changes.etsyAutoPush) return;
+//     const next = { ...ETSY_AUTO_PUSH_DEFAULT, ...(changes.etsyAutoPush.newValue || {}) };
+//     saved = next;
+//     if (!isEditing()) fillForm(next);
+//     renderEtsyAutoPush();
+//   });
+// }
 
 // The first problem found decides what the banner says. `action` = "settings" adds a button.
 function renderEtsyTrackingSetup(issue) {
@@ -2906,14 +2911,16 @@ function bindEtsyTrackingList() {
 }
 
 function refreshEtsyTrackingTab() {
-  renderEtsyAutoPush();
+  // [AUTO-DISABLED] see background.js
+//   renderEtsyAutoPush();
   loadEtsyQueueSummary();
   storage.get(["etsyTrackingStatus"]).then(({ etsyTrackingStatus }) => renderEtsyLastRun(etsyTrackingStatus));
 }
 
 function bindEtsyTrackingPush() {
   bindMainTabs();
-  bindEtsyAutoPushCard();
+  // [AUTO-DISABLED] see background.js
+//   bindEtsyAutoPushCard();
   bindEtsyTrackingList();
   getEl("btn-etsy-queue-refresh").addEventListener("click", loadEtsyQueueSummary);
   getEl("trk-setup-action").addEventListener("click", () => openSettingsView());
